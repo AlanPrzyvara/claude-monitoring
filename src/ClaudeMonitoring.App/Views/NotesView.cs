@@ -42,10 +42,12 @@ public sealed partial class NotesView : UserControl
         public required TextBox Box { get; init; }
     }
 
-    public NotesView(NotesStore store)
+    /// <param name="width">fixed width (drawer) or null to stretch (dashboard)</param>
+    public NotesView(NotesStore store, double? width = HoursView.ViewWidth)
     {
         _store = store;
-        Width = HoursView.ViewWidth;
+        if (width is { } w) Width = w;
+        else HorizontalAlignment = HorizontalAlignment.Stretch;
         _doc = _store.LoadLive(DateTime.Today);
         // quick notes / spreadsheet edits: reload the checklist (our own saves are ignored)
         _store.Changed += source =>
@@ -120,7 +122,7 @@ public sealed partial class NotesView : UserControl
         var scroller = new ScrollViewer
         {
             Content = _lines,
-            MaxHeight = 320,
+            MaxHeight = double.IsNaN(Width) ? 640 : 320,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         };

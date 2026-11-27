@@ -60,6 +60,7 @@ public partial class App : Application
         _window = new MainWindow(ViewModel, Settings, SaveSettings, OnRefreshRequested);
         _window.ShownChanged += visible => _tray?.SetWindowVisible(visible);
         _window.OpenSettings = () => OpenSettingsWindow("appearance");
+        _window.OpenDashboard = () => OpenDashboard();
 
         _tray = new TrayService(new TrayActions
         {
@@ -71,6 +72,7 @@ public partial class App : Application
                 if (!_window.IsShown) _window.ShowWindow();
             },
             OpenAccounts = OpenAccountsWindow,
+            OpenDashboard = () => OpenDashboard(),
             ToggleHours = ToggleHoursTracking,
             TestNotification = SendTestNotification,
             Exit = ExitApp,

@@ -12,6 +12,7 @@ public sealed class TrayActions
     public required Action RefreshNow { get; init; }
     public required Action ResetSize { get; init; }
     public required Action OpenAccounts { get; init; }
+    public required Action OpenDashboard { get; init; }
     public required Action ToggleHours { get; init; }
     public required Action TestNotification { get; init; }
     public required Action Exit { get; init; }
@@ -48,6 +49,7 @@ public sealed class TrayService : IDisposable
         menu.Items.Add(new MenuFlyoutItem { Text = "Atualizar agora", Command = new RelayCommand(actions.RefreshNow) });
         menu.Items.Add(new MenuFlyoutItem { Text = "Tamanho original", Command = new RelayCommand(actions.ResetSize) });
         menu.Items.Add(new MenuFlyoutSeparator());
+        menu.Items.Add(new MenuFlyoutItem { Text = "Abrir painel", Command = new RelayCommand(actions.OpenDashboard) });
         menu.Items.Add(new MenuFlyoutItem { Text = "Contas e login…", Command = new RelayCommand(actions.OpenAccounts) });
         menu.Items.Add(_hoursItem);
         menu.Items.Add(_autostartItem);

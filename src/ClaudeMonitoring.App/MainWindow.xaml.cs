@@ -136,6 +136,9 @@ public sealed partial class MainWindow : Window
     /// <summary>Opens "Contas e login" (header gear button).</summary>
     public Action? OpenSettings { get; set; }
 
+    /// <summary>Opens the dashboard window (header expand button).</summary>
+    public Action? OpenDashboard { get; set; }
+
     /// <summary>Applies the backdrop, opacities and accent effects from <see cref="AppSettings.Appearance"/> (live).</summary>
     public void ApplyAppearance()
     {
@@ -422,6 +425,8 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnSettingsClick(object sender, RoutedEventArgs e) => OpenSettings?.Invoke();
+
+    private void OnDashboardClick(object sender, RoutedEventArgs e) => OpenDashboard?.Invoke();
 
     private void StartRefreshing()
     {

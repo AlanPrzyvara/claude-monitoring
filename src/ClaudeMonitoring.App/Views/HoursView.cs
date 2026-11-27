@@ -61,11 +61,13 @@ public sealed partial class HoursView : UserControl
     private DateTime _lastReload = DateTime.MinValue;
     private bool _reloadQueued;
 
-    public HoursView(HoursService hours, Func<IReadOnlyList<AccountConfig>> accounts)
+    /// <param name="width">fixed width (drawer) or null to stretch (dashboard)</param>
+    public HoursView(HoursService hours, Func<IReadOnlyList<AccountConfig>> accounts, double? width = ViewWidth)
     {
         _hours = hours;
         _accounts = accounts;
-        Width = ViewWidth;
+        if (width is { } w) Width = w;
+        else HorizontalAlignment = HorizontalAlignment.Stretch;
         _periodTitle.Style = Theme.Style("BodyStrongTextStyle");
         _total.Style = Theme.Style("DisplayTextStyle");
         _subtotal.Style = Theme.Style("CaptionTextStyle");
@@ -168,7 +170,7 @@ public sealed partial class HoursView : UserControl
         root.Children.Add(new ScrollViewer
         {
             Content = _projectList,
-            MaxHeight = 230,
+            MaxHeight = double.IsNaN(Width) ? 640 : 230,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         });

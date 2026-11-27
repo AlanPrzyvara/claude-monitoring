@@ -40,6 +40,10 @@
                                 </FontIcon.RenderTransform>
                             </FontIcon>
                         </Button>
+                        <Button x:Name="DashboardButton" Style="{StaticResource IconButtonStyle}" Click="OnDashboardClick"
+                                ToolTipService.ToolTip="Abrir painel" AutomationProperties.Name="Abrir painel">
+                            <FontIcon Glyph="&#xE8A7;" FontSize="13" />
+                        </Button>
                         <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" Click="OnSettingsClick"
                                 ToolTipService.ToolTip="Configurações" AutomationProperties.Name="Configurações">
                             <FontIcon Glyph="&#xE713;" FontSize="13" />
