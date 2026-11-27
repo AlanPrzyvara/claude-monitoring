@@ -1,0 +1,250 @@
+using System.Text.Json;
+using ClaudeMonitoring.Core.Notes;
+using ClaudeMonitoring.Core.Storage;
+using ClosedXML.Excel;
+using Microsoft.Data.Sqlite;
+
+namespace ClaudeMonitoring.Core.Tests;
+
+public class NoteDurationTests
+{
+    [Theory]
+    [InlineData("2:30", 150)]
+    [InlineData("02:30", 150)]
+    [InlineData("150", 150)]
+    [InlineData("1h30", 90)]
+    [InlineData("1h", 60)]
+    [InlineData("1h 05min", 65)]
+    [InlineData("45min", 45)]
+    [InlineData("45m", 45)]
+    [InlineData(" 0:05 ", 5)]
+    [InlineData("25:00", 1500)]
+    public void ParsesDurations(string text, int expected)
+    {
+        Assert.True(NoteDurations.TryParse(text, out var m));
+        Assert.Equal(expected, m);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("0")]
+    [InlineData("00:00")]
+    public void EmptyOrZeroIsNoDuration(string text)
+    {
+        Assert.True(NoteDurations.TryParse(text, out var m));
+        Assert.Null(m);
+    }
+
+    [Theory]
+    [InlineData("2:75")]
+    [InlineData("abc")]
+    [InlineData("1h75")]
+    [InlineData("-5")]
+    [InlineData("1:2:3")]
+    public void RejectsInvalid(string text) => Assert.False(NoteDurations.TryParse(text, out _));
+
+    [Theory]
+    [InlineData(150, "02:30")]
+    [InlineData(5, "00:05")]
+    [InlineData(1500, "25:00")]
+    [InlineData(null, "")]
+    public void Formats(int? minutes, string expected) => Assert.Equal(expected, NoteDurations.Format(minutes));
+}
+
+public class NoteSheetTests
+{
+    private static NoteLine L(string date, string text, int? min = null, ExtraType extra = ExtraType.Normal, int order = 0, string? group = null) =>
+        new() { Date = date, Text = text, DurationMinutes = min, Extra = extra, Order = order, Group = group };
+
+    [Fact]
+    public void RowsSkipGroupsAndEmptyAndSortByDate()
+    {
+        var rows = NoteSheet.Rows([L("2026-11-03", "b", order: 1), L("2026-11-01", "Grupo:"), L("2026-11-03", "a", order: 0), L("2026-11-02", "  ")]);
+        Assert.Equal(["a", "b"], rows.Select(r => r.Text));
+    }
+
+    [Fact]
+    public void TotalsSplitExtras()
+    {
+        var t = NoteSheet.Totals([L("d", "a", 60), L("d", "b", 30, ExtraType.Extra), L("d", "c", 45, ExtraType.ExtraNoturno), L("d", "d", null, ExtraType.Extra)]);
+        Assert.Equal(new NoteTotals(135, 30, 45), t);
+    }
+
+    [Fact]
+    public void OnlyExtrasFilter()
+    {
+        var rows = NoteSheet.Rows([L("d", "a", 60), L("d", "b", 30, ExtraType.Extra), L("d", "c", 45, ExtraType.ExtraNoturno)], onlyExtras: true);
+        Assert.Equal(["b", "c"], rows.Select(r => r.Text));
+    }
+
+    [Fact]
+    public void TypeCycles()
+    {
+        Assert.Equal(ExtraType.Extra, NoteSheet.Next(ExtraType.Normal));
+        Assert.Equal(ExtraType.ExtraNoturno, NoteSheet.Next(ExtraType.Extra));
+        Assert.Equal(ExtraType.Normal, NoteSheet.Next(ExtraType.ExtraNoturno));
+    }
+
+    [Fact]
+    public void FileNamesAndTitles()
+    {
+        Assert.Equal("notas-2026-11.xlsx", NoteSheet.FileName(2026, 11, false, "xlsx"));
+        Assert.Equal("extras-2026-02.pdf", NoteSheet.FileName(2026, 2, true, "pdf"));
+        Assert.Equal("novembro de 2026", NoteSheet.MonthTitle(2026, 11));
+    }
+
+    [Fact]
+    public void MonthRangeFiltersEntries()
+    {
+        using var db = new Database(":memory:");
+        var store = new NotesStore(db);
+        store.Save(L("2026-10-31", "outubro"));
+        store.Save(L("2026-11-01", "início"));
+        store.Save(L("2026-11-30", "fim"));
+        store.Save(L("2026-12-01", "dezembro"));
+        var (from, to) = NoteSheet.Month(2026, 11);
+        Assert.Equal(["início", "fim"], store.Range(from, to).Select(e => e.Text));
+    }
+
+    private static List<NoteLine> Sample() =>
+    [
+        L("2026-11-03", "Revisar PR", 90, ExtraType.Normal, 0, "meu-app"),
+        L("2026-11-04", "Deploy noturno", 120, ExtraType.ExtraNoturno, 0, "api-backend"),
+        L("2026-11-05", "Plantão", 45, ExtraType.Extra),
+    ];
+
+    [Fact]
+    public void XlsxHasFormattedRowsAndTotals()
+    {
+        using var ms = new MemoryStream();
+        NotesExport.ToXlsx(ms, Sample(), 2026, 11, onlyExtras: false);
+        ms.Position = 0;
+        using var wb = new XLWorkbook(ms);
+        var ws = wb.Worksheet(1);
+        Assert.Equal("Data", ws.Cell(1, 1).GetString());
+        Assert.True(ws.Cell(1, 1).Style.Font.Bold);
+        Assert.Equal(new DateTime(2026, 11, 3), ws.Cell(2, 1).GetDateTime());
+        Assert.Equal("meu-app", ws.Cell(2, 2).GetString());
+        Assert.Equal("Deploy noturno", ws.Cell(3, 3).GetString());
+        Assert.Equal(90.0 / (24 * 60), ws.Cell(2, 4).Value.GetUnifiedNumber(), 6); // stored as a time value (fraction of a day)
+        Assert.Equal("[h]:mm", ws.Cell(2, 4).Style.NumberFormat.Format);
+        Assert.Equal("Extra noturno", ws.Cell(3, 5).GetString());
+        Assert.Equal("Total", ws.Cell(6, 3).GetString());
+        Assert.Equal("SUM(D2:D4)", ws.Cell(6, 4).FormulaA1);
+        Assert.Equal(255.0 / (24 * 60), ws.Cell(6, 4).Value.GetUnifiedNumber(), 6);
+        Assert.Equal(45.0 / (24 * 60), ws.Cell(7, 4).Value.GetUnifiedNumber(), 6);
+        Assert.Equal(120.0 / (24 * 60), ws.Cell(8, 4).Value.GetUnifiedNumber(), 6);
+        Assert.Equal(1, ws.SheetView.SplitRow);
+    }
+
+    [Fact]
+    public void PdfIsValid()
+    {
+        using var ms = new MemoryStream();
+        NotesExport.ToPdf(ms, Sample(), 2026, 11, onlyExtras: true);
+        var bytes = ms.ToArray();
+        Assert.True(bytes.Length > 1000);
+        Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(bytes, 0, 4));
+    }
+
+    [Fact]
+    public void EmptyExportsStillWork()
+    {
+        using var x = new MemoryStream();
+        NotesExport.ToXlsx(x, [], 2026, 11, false);
+        Assert.True(x.Length > 0);
+        using var p = new MemoryStream();
+        NotesExport.ToPdf(p, [], 2026, 11, false);
+        Assert.True(p.Length > 0);
+    }
+}
+
+public class NoteEntryStoreTests
+{
+    [Fact]
+    public void QuickNoteAppendsToLiveChecklist()
+    {
+        using var db = new Database(":memory:");
+        var store = new NotesStore(db);
+        var doc = store.LoadLive(new DateTime(2026, 11, 27));
+        doc.Lines = [new NoteLine { Text = "primeira" }];
+        store.SaveLive(doc);
+        store.AddQuick("selecionado", 30, ExtraType.Extra, new DateTime(2026, 11, 27));
+        var live = store.LoadLive(new DateTime(2026, 11, 27));
+        Assert.Equal(["primeira", "selecionado"], live.Lines.Select(l => l.Text));
+        Assert.Equal(30, live.Lines[1].DurationMinutes);
+        Assert.Equal(ExtraType.Extra, live.Lines[1].Extra);
+    }
+
+    [Fact]
+    public void RolloverKeepsCheckedItemsInSpreadsheetOnly()
+    {
+        using var db = new Database(":memory:");
+        var store = new NotesStore(db);
+        var doc = store.LoadLive(new DateTime(2026, 11, 26));
+        doc.Lines = [new NoteLine { Text = "App:" }, new NoteLine { Text = "feito", Checked = true }, new NoteLine { Text = "pendente" }, new NoteLine()];
+        store.SaveLive(doc);
+        var next = store.LoadLive(new DateTime(2026, 11, 27));
+        Assert.Equal(["App:", "pendente"], next.Lines.Select(l => l.Text));
+        var all = store.Range(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1));
+        Assert.Contains(all, e => e.Text == "feito" && !e.Live && e.Date == "2026-11-26");
+        Assert.All(NoteSheet.Rows(all), r => Assert.Equal("App", r.Group));
+    }
+
+    [Fact]
+    public void DeleteRemovesEntry()
+    {
+        using var db = new Database(":memory:");
+        var store = new NotesStore(db);
+        var line = new NoteLine { Text = "x", Date = "2026-11-27" };
+        store.Save(line);
+        store.Delete(line);
+        Assert.Empty(store.Range(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1)));
+    }
+
+    [Fact]
+    public void MigratesLegacySnapshotsAndLiveChecklist()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"cm-notes-{Guid.NewGuid():N}.sqlite");
+        try
+        {
+            using (var conn = new SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                conn.Open();
+                using var cmd = conn.CreateCommand();
+                string J(params (string T, bool C)[] l) => JsonSerializer.Serialize(l.Select(x => new { Text = x.T, Checked = x.C })).Replace("'", "''");
+                cmd.CommandText = $"""
+                    CREATE TABLE notes_live(id INTEGER PRIMARY KEY CHECK (id = 1), lines TEXT NOT NULL, day TEXT NOT NULL, edited INTEGER NOT NULL);
+                    CREATE TABLE notes_snapshots(day TEXT PRIMARY KEY, lines TEXT NOT NULL);
+                    CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT);
+                    CREATE TABLE projects(cwd TEXT PRIMARY KEY, project TEXT NOT NULL);
+                    INSERT INTO notes_snapshots VALUES('2026-11-25', '{J(("Grupo:", false), ("feito", true), ("carregado", false))}');
+                    INSERT INTO notes_snapshots VALUES('2026-11-26', '{J(("Grupo:", false), ("carregado", true), ("novo", false))}');
+                    INSERT INTO notes_live VALUES(1, '{J(("Grupo:", false), ("novo", false), ("hoje", false))}', '2026-11-27', 1);
+                    PRAGMA user_version = 2;
+                    """;
+                cmd.ExecuteNonQuery();
+            }
+            using var db = new Database(path);
+            var store = new NotesStore(db);
+            var all = store.Range(new DateTime(2026, 11, 1), new DateTime(2026, 12, 1));
+            // "carregado" appears in two snapshots but is a single row dated the first day
+            Assert.Single(all, e => e.Text == "carregado");
+            Assert.Equal("2026-11-25", all.Single(e => e.Text == "carregado").Date);
+            Assert.True(all.Single(e => e.Text == "carregado").Checked);
+            Assert.Equal("2026-11-26", all.Single(e => e.Text == "novo").Date);
+            Assert.Equal("2026-11-27", all.Single(e => e.Text == "hoje").Date);
+            Assert.Equal("Grupo", all.Single(e => e.Text == "hoje").Group);
+            var live = store.LoadLive(new DateTime(2026, 11, 27));
+            Assert.Equal(["Grupo:", "novo", "hoje"], live.Lines.Select(l => l.Text));
+        }
+        finally
+        {
+            foreach (var f in new[] { path, path + "-wal", path + "-shm" })
+            {
+                try { File.Delete(f); } catch { /* best effort */ }
+            }
+        }
+    }
+}

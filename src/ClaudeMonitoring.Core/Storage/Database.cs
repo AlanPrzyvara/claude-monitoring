@@ -8,7 +8,7 @@ namespace ClaudeMonitoring.Core.Storage;
 /// </summary>
 public sealed partial class Database : IDisposable
 {
-    public const int SchemaVersion = 2;
+    public const int SchemaVersion = 3;
 
     private readonly SqliteConnection _conn;
     private readonly object _gate = new();
@@ -50,7 +50,7 @@ public sealed partial class Database : IDisposable
         if (version >= SchemaVersion) return;
 
         using var tx = _conn.BeginTransaction();
-        foreach (var (target, statements) in new[] { (1, V1), (2, V2) })
+        foreach (var (target, statements) in new[] { (1, V1), (2, V2), (3, V3) })
         {
             if (version >= target) continue;
             foreach (var sql in statements)
@@ -60,6 +60,7 @@ public sealed partial class Database : IDisposable
                 cmd.CommandText = sql;
                 cmd.ExecuteNonQuery();
             }
+            if (target == 3) MigrateNotesToEntries(tx);
         }
         using (var cmd = _conn.CreateCommand())
         {
