@@ -52,6 +52,7 @@ public sealed partial class HoursView : UserControl
     private readonly HashSet<int> _selectedColumns = [];
     private readonly HashSet<string> _expandedProjects = new(StringComparer.OrdinalIgnoreCase);
 
+    private Dictionary<string, string> _projectColors = new(StringComparer.OrdinalIgnoreCase);
     private ReportPeriod _period = ReportPeriod.DayOf(DateTime.Today);
     private string? _project;
     private HoursReport? _report;
@@ -101,8 +102,8 @@ public sealed partial class HoursView : UserControl
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var prev = NavButton("", "Período anterior", -1);
-        var next = NavButton("", "Próximo período", 1);
+        var prev = NavButton("\uE76B", "Período anterior", -1);
+        var next = NavButton("\uE76C", "Próximo período", 1);
         Grid.SetColumn(_periodTitle, 1);
         Grid.SetColumn(next, 2);
         nav.Children.Add(prev);
@@ -276,12 +277,16 @@ public sealed partial class HoursView : UserControl
         return d;
     }
 
+    private Brush ProjectBrush(string project) =>
+        _projectColors.TryGetValue(project, out var hex) ? Theme.BrushFromHex(hex) : Theme.TextTertiary;
+
     private static (string Label, Brush Brush) StyleFor(Dictionary<string, (string Label, SolidColorBrush Brush)> styles, string account) =>
         styles.TryGetValue(account, out var s) ? (s.Label, s.Brush) : ("(conta removida)", Theme.TextTertiary);
 
     private void Render()
     {
         if (_report is null) return;
+        _projectColors = _hours.ProjectColorMap(_report.AllProjects.Concat(_report.Projects.Select(p => p.Name)));
         var styles = AccountStyles();
         RenderTotal();
         RenderChart(styles);
@@ -468,7 +473,7 @@ public sealed partial class HoursView : UserControl
             var h = Theme.Text("Projetos", "TertiaryCaptionTextStyle");
             h.Margin = new Thickness(0, 4, 0, 0);
             panel.Children.Add(h);
-            foreach (var (name, ms) in top) panel.Children.Add(KeyValueRow(name, IntervalMath.FormatDuration(ms), null));
+            foreach (var (name, ms) in top) panel.Children.Add(KeyValueRow(name, IntervalMath.FormatDuration(ms), ProjectBrush(name)));
         }
         if (!_period.HourlyBuckets && b.TotalMs > 0)
         {
@@ -581,7 +586,7 @@ public sealed partial class HoursView : UserControl
         if (r.Projects.Count == 0)
         {
             var empty = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 10) };
-            empty.Children.Add(Theme.Icon("", 18, Theme.TextTertiary));
+            empty.Children.Add(Theme.Icon("\uE823", 18, Theme.TextTertiary));
             empty.Children.Add(Theme.Text("Nenhuma atividade neste período.", "TertiaryCaptionTextStyle"));
             _projectList.Children.Add(empty);
             return;
@@ -591,22 +596,44 @@ public sealed partial class HoursView : UserControl
         {
             var expanded = _expandedProjects.Contains(p.Name);
             var row = new Grid { ColumnSpacing = 8 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PillWidth) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
 
-            var chevron = Theme.Icon(expanded ? "" : "", 8, Theme.TextTertiary);
-            chevron.VerticalAlignment = VerticalAlignment.Center;
+            // real button (keyboard / UI Automation); tapping anywhere on the row does the same
+            var chevron = new Button
+            {
+                Style = Theme.Style("SubtleButtonStyle"),
+                Content = Theme.Icon(expanded ? "\uE70D" : "\uE76C", 8, Theme.TextTertiary),
+                Width = 20,
+                Height = 20,
+                Padding = new Thickness(0),
+                Margin = new Thickness(-4, 0, 0, 0),
+                CornerRadius = new CornerRadius(4),
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(chevron, (expanded ? "Recolher " : "Expandir ") + p.Name);
+            var toggleName = p.Name;
+            chevron.Click += (_, _) =>
+            {
+                if (!_expandedProjects.Add(toggleName)) _expandedProjects.Remove(toggleName);
+                Render();
+            };
             row.Children.Add(chevron);
+            var projectBrush = ProjectBrush(p.Name);
+            var dot = new Ellipse { Width = 8, Height = 8, Fill = projectBrush, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(dot, 1);
+            row.Children.Add(dot);
             var name = Theme.Text(p.Name);
             name.TextTrimming = TextTrimming.CharacterEllipsis;
             name.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(name, 1);
+            Grid.SetColumn(name, 2);
             row.Children.Add(name);
 
-            var pill = Pill(p.PerAccount.OrderByDescending(kv => kv.Value).Select(kv => (StyleFor(styles, kv.Key).Brush, PillWidth * kv.Value / max)).ToList());
-            Grid.SetColumn(pill, 2);
+            var pill = Pill([(projectBrush, PillWidth * p.TotalMs / max)]);
+            Grid.SetColumn(pill, 3);
             row.Children.Add(pill);
 
             var total = Theme.Text(IntervalMath.FormatDuration(p.TotalMs), "CaptionTextStyle");
@@ -614,7 +641,7 @@ public sealed partial class HoursView : UserControl
             total.TextAlignment = TextAlignment.Right;
             total.HorizontalAlignment = HorizontalAlignment.Right;
             total.VerticalAlignment = VerticalAlignment.Center;
-            Grid.SetColumn(total, 3);
+            Grid.SetColumn(total, 4);
             row.Children.Add(total);
 
             var rowHost = HoverRow(row, new Thickness(6, 6, 6, 6));
@@ -654,8 +681,43 @@ public sealed partial class HoursView : UserControl
                 srow.Children.Add(dur);
                 sessions.Children.Add(new Border { Child = srow, Padding = new Thickness(24, 4, 6, 4) });
             }
+            sessions.Children.Add(ColorEditor(p.Name));
             _projectList.Children.Add(sessions);
         }
+    }
+
+    private static readonly (string Hex, string Name)[] ProjectSwatches =
+        ProjectColors.Palette.Select((hex, i) => (hex, $"Cor {i + 1}")).ToArray();
+
+    /// <summary>"Cor do projeto": palette swatches, custom picker and "restaurar padrão".</summary>
+    private UIElement ColorEditor(string project)
+    {
+        var box = new StackPanel { Spacing = 6, Margin = new Thickness(24, 6, 6, 4) };
+        var head = new Grid();
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var label = Theme.Text("Cor do projeto", "TertiaryCaptionTextStyle");
+        label.VerticalAlignment = VerticalAlignment.Center;
+        head.Children.Add(label);
+        if (_hours.HasCustomProjectColor(project))
+        {
+            var reset = new Button { Style = Theme.Style("SubtleButtonStyle"), Content = "restaurar padrão", FontSize = 11, Padding = new Thickness(6, 2, 6, 3) };
+            reset.Click += (_, _) =>
+            {
+                _hours.SetProjectColor(project, null);
+                Render();
+            };
+            Grid.SetColumn(reset, 1);
+            head.Children.Add(reset);
+        }
+        box.Children.Add(head);
+        var choice = new Controls.ColorChoice(ProjectSwatches, () => _projectColors.TryGetValue(project, out var c) ? c : "", hex =>
+        {
+            _hours.SetProjectColor(project, hex);
+            DispatcherQueue.TryEnqueue(Render);
+        }, live: false, swatchSize: 14);
+        box.Children.Add(choice);
+        return box;
     }
 
     /// <summary>Rounded pill bar made of coloured segments over a faint track.</summary>
