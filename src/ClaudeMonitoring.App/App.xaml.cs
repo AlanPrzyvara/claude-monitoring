@@ -48,7 +48,7 @@ public partial class App : Application
         Settings = _settingsStore.Load();
         AutoStart.RefreshPathIfEnabled();
 
-        _usageClient = new UsageClient();
+        _usageClient = new UsageClient(DemoUsageHandler.Enabled ? new DemoUsageHandler() : null);
         _oauth = new OAuthClient();
         var browserTokens = new BrowserTokenProvider(Tokens, _oauth);
         _usage = new UsageService(() => Settings.Accounts.ToList(), _usageClient, browserTokens);
