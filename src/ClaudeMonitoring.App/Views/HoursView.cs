@@ -1,45 +1,53 @@
 using System.Globalization;
 using ClaudeMonitoring.Core.Accounts;
 using ClaudeMonitoring.Core.Hours;
-using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
-using Windows.UI;
 
 namespace ClaudeMonitoring.App.Views;
 
 /// <summary>"Horas" tab: period selector, total, stacked bar chart per account and project list.</summary>
 public sealed partial class HoursView : UserControl
 {
-    public const double ViewWidth = 380;
-    private const double ChartHeight = 70;
+    /// <summary>Width of the drawer content (floating window width minus its padding).</summary>
+    public const double ViewWidth = 348;
+    private const double ChartHeight = 92;
+    private const double AxisHeight = 16;
+    private const double ScaleColumnWidth = 30;
+    private const double PillWidth = 72;
 
-    public static readonly string[] Palette = ["#6aa7ff", "#c18cff", "#ffa65c", "#4dd0c4", "#ff7ab6", "#e3c43b"];
+    public static readonly string[] Palette = ["#7AA8FF", "#C79BFF", "#FFAE6B", "#5DD3C6", "#FF86BC", "#E6CB55"];
 
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
-    private static readonly SolidColorBrush Grey = new(Color.FromArgb(255, 154, 154, 163));
-    private static readonly SolidColorBrush Light = new(Color.FromArgb(255, 230, 230, 234));
-    private static readonly SolidColorBrush Track = new(Color.FromArgb(28, 255, 255, 255));
-    private static readonly SolidColorBrush SelectedBg = new(Color.FromArgb(40, 255, 255, 255));
 
     private readonly HoursService _hours;
     private readonly Func<IReadOnlyList<AccountConfig>> _accounts;
-    private readonly Dictionary<PeriodKind, ToggleButton> _kindButtons = [];
-    private readonly TextBlock _periodTitle = new() { FontSize = 12, Foreground = Light, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-    private readonly TextBlock _total = new() { FontSize = 26, FontWeight = FontWeights.SemiBold, Foreground = Light };
-    private readonly TextBlock _subtotal = new() { FontSize = 11, Foreground = Grey, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8, 0, 0, 5) };
-    private readonly TextBlock _importing = new() { Text = "importando histórico…", FontSize = 10, Foreground = Grey, Visibility = Visibility.Collapsed };
-    private readonly Grid _chart = new() { Height = ChartHeight + 14 };
-    private readonly StackPanel _legend = new() { Orientation = Orientation.Horizontal, Spacing = 10 };
-    private readonly ComboBox _projectFilter = new() { FontSize = 11, MinWidth = 150, MinHeight = 0, Padding = new Thickness(8, 2, 8, 2) };
-    private readonly StackPanel _projectList = new() { Spacing = 2 };
-    private readonly StackPanel _customRange = new() { Orientation = Orientation.Horizontal, Spacing = 6, Visibility = Visibility.Collapsed };
-    private readonly CalendarDatePicker _customFrom = new() { FontSize = 11, DateFormat = "{day.integer}/{month.integer}/{year.full}" };
-    private readonly CalendarDatePicker _customTo = new() { FontSize = 11, DateFormat = "{day.integer}/{month.integer}/{year.full}" };
+    private List<ToggleButton> _kindButtons = [];
+    private readonly TextBlock _periodTitle = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _total = new();
+    private readonly TextBlock _subtotal = new() { VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(8, 0, 0, 6) };
+    private readonly StackPanel _importing = new() { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+    private readonly Grid _chart = new() { Height = ChartHeight + AxisHeight };
+    private readonly StackPanel _legend = new() { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ComboBox _projectFilter = new()
+    {
+        FontSize = 12,
+        MinWidth = 0,
+        MaxWidth = 168,
+        MinHeight = 0,
+        Height = 28,
+        Padding = new Thickness(10, 0, 6, 0),
+        CornerRadius = new CornerRadius(6),
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+    private readonly StackPanel _projectList = new() { Spacing = 1 };
+    private readonly Grid _customRange = new() { ColumnSpacing = 8, Visibility = Visibility.Collapsed };
+    private readonly CalendarDatePicker _customFrom = NewDatePicker();
+    private readonly CalendarDatePicker _customTo = NewDatePicker();
     private readonly HashSet<string> _hiddenAccounts = [];
     private readonly HashSet<int> _selectedColumns = [];
     private readonly HashSet<string> _expandedProjects = new(StringComparer.OrdinalIgnoreCase);
@@ -57,6 +65,9 @@ public sealed partial class HoursView : UserControl
         _hours = hours;
         _accounts = accounts;
         Width = ViewWidth;
+        _periodTitle.Style = Theme.Style("BodyStrongTextStyle");
+        _total.Style = Theme.Style("DisplayTextStyle");
+        _subtotal.Style = Theme.Style("CaptionTextStyle");
         Content = BuildLayout();
         _hours.ImportingChanged += importing => DispatcherQueue.TryEnqueue(() =>
             _importing.Visibility = importing ? Visibility.Visible : Visibility.Collapsed);
@@ -65,28 +76,33 @@ public sealed partial class HoursView : UserControl
         Loaded += (_, _) => _ = ReloadAsync();
     }
 
+    private static CalendarDatePicker NewDatePicker() => new()
+    {
+        FontSize = 12,
+        CornerRadius = new CornerRadius(6),
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        DateFormat = "{day.integer}/{month.integer}/{year.full}",
+    };
+
     private UIElement BuildLayout()
     {
-        var root = new StackPanel { Spacing = 6 };
+        var root = new StackPanel { Spacing = 10 };
 
-        // period kind
-        var kinds = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        foreach (var (kind, text) in new[] { (PeriodKind.Day, "Dia"), (PeriodKind.Week, "Semana"), (PeriodKind.Month, "Mês"), (PeriodKind.Custom, "Personalizado") })
-        {
-            var b = new ToggleButton { Content = text, FontSize = 11, Padding = new Thickness(8, 2, 8, 2), MinHeight = 0, IsChecked = kind == PeriodKind.Day };
-            b.Click += (_, _) => SetKind(kind);
-            _kindButtons[kind] = b;
-            kinds.Children.Add(b);
-        }
-        root.Children.Add(kinds);
+        // period kind (segmented)
+        var (track, items) = Theme.Segmented(["Dia", "Semana", "Mês", "Personalizado"], 0,
+            i => SetKind(i switch { 1 => PeriodKind.Week, 2 => PeriodKind.Month, 3 => PeriodKind.Custom, _ => PeriodKind.Day }),
+            weights: [0.8, 1.1, 0.8, 1.6]);
+        foreach (var b in items) b.Padding = new Thickness(4, 4, 4, 5);
+        _kindButtons = items;
+        root.Children.Add(track);
 
         // navigation
         var nav = new Grid();
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var prev = NavButton("‹", -1);
-        var next = NavButton("›", 1);
+        var prev = NavButton("", "Período anterior", -1);
+        var next = NavButton("", "Próximo período", 1);
         Grid.SetColumn(_periodTitle, 1);
         Grid.SetColumn(next, 2);
         nav.Children.Add(prev);
@@ -98,26 +114,41 @@ public sealed partial class HoursView : UserControl
         _customTo.Date = DateTimeOffset.Now;
         _customFrom.DateChanged += (_, _) => ApplyCustomRange();
         _customTo.DateChanged += (_, _) => ApplyCustomRange();
+        _customRange.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _customRange.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _customRange.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var ate = Theme.Text("até", "CaptionTextStyle");
+        ate.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(ate, 1);
+        Grid.SetColumn(_customTo, 2);
         _customRange.Children.Add(_customFrom);
-        _customRange.Children.Add(new TextBlock { Text = "até", Foreground = Grey, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+        _customRange.Children.Add(ate);
         _customRange.Children.Add(_customTo);
         root.Children.Add(_customRange);
 
-        // total
-        var totalRow = new StackPanel { Orientation = Orientation.Horizontal };
-        totalRow.Children.Add(_total);
-        totalRow.Children.Add(_subtotal);
-        root.Children.Add(totalRow);
-        root.Children.Add(_importing);
+        // summary card: total + chart + legend
+        var card = new StackPanel { Spacing = 8 };
+        var totalRow = new Grid();
+        totalRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        totalRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var totals = new StackPanel { Orientation = Orientation.Horizontal };
+        totals.Children.Add(_total);
+        totals.Children.Add(_subtotal);
+        totalRow.Children.Add(totals);
+        _importing.Children.Add(new ProgressRing { Width = 12, Height = 12, IsActive = true, MinWidth = 0, MinHeight = 0 });
+        _importing.Children.Add(Theme.Text("importando histórico…", "TertiaryCaptionTextStyle"));
+        Grid.SetColumn(_importing, 1);
+        totalRow.Children.Add(_importing);
+        card.Children.Add(totalRow);
+        card.Children.Add(_chart);
 
-        // chart + legend
-        root.Children.Add(_chart);
-        var legendRow = new Grid();
+        var legendRow = new Grid { ColumnSpacing = 8 };
         legendRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         legendRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         legendRow.Children.Add(_legend);
         Grid.SetColumn(_projectFilter, 1);
         legendRow.Children.Add(_projectFilter);
+        ToolTipService.SetToolTip(_projectFilter, "Filtrar por projeto");
         _projectFilter.SelectionChanged += (_, _) =>
         {
             if (_suppressFilterEvent) return;
@@ -125,22 +156,27 @@ public sealed partial class HoursView : UserControl
             _project = sel is null || _projectFilter.SelectedIndex == 0 ? null : sel;
             _ = ReloadAsync();
         };
-        root.Children.Add(legendRow);
+        card.Children.Add(legendRow);
+        root.Children.Add(Theme.Card(card, new Thickness(14, 10, 14, 12)));
 
         // projects
+        var header = Theme.Text("Projetos", "TertiaryCaptionTextStyle");
+        header.FontWeight = FontWeights.SemiBold;
+        header.Margin = new Thickness(4, 2, 0, -4);
+        root.Children.Add(header);
         root.Children.Add(new ScrollViewer
         {
             Content = _projectList,
-            MaxHeight = 220,
+            MaxHeight = 230,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         });
         return root;
     }
 
-    private Button NavButton(string text, int dir)
+    private Button NavButton(string glyph, string tooltip, int dir)
     {
-        var b = new Button { Content = text, FontSize = 14, Padding = new Thickness(10, 0, 10, 2), MinHeight = 0, Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0) };
+        var b = Theme.IconButton(glyph, tooltip, 11);
         b.Click += (_, _) =>
         {
             _period = _period.Shift(dir);
@@ -155,9 +191,17 @@ public sealed partial class HoursView : UserControl
         return b;
     }
 
+    private static int KindIndex(PeriodKind kind) => kind switch
+    {
+        PeriodKind.Week => 1,
+        PeriodKind.Month => 2,
+        PeriodKind.Custom => 3,
+        _ => 0,
+    };
+
     private void SetKind(PeriodKind kind)
     {
-        foreach (var (k, b) in _kindButtons) b.IsChecked = k == kind;
+        Theme.Select(_kindButtons, KindIndex(kind));
         _customRange.Visibility = kind == PeriodKind.Custom ? Visibility.Visible : Visibility.Collapsed;
         var anchor = _period.Kind == PeriodKind.Day ? _period.Start : DateTime.Today;
         _period = kind == PeriodKind.Custom
@@ -202,7 +246,7 @@ public sealed partial class HoursView : UserControl
     {
         var version = ++_reloadVersion;
         _lastReload = DateTime.UtcNow;
-        _periodTitle.Text = _period.Title;
+        _periodTitle.Text = Capitalize(_period.Title);
         var accounts = _accounts();
         IReadOnlySet<string>? filter = _hiddenAccounts.Count == 0 ? null : accounts.Select(a => a.Id).Where(id => !_hiddenAccounts.Contains(id)).ToHashSet();
         HoursReport report;
@@ -220,18 +264,20 @@ public sealed partial class HoursView : UserControl
         Render();
     }
 
+    private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpper(s[0], PtBr) + s[1..];
+
     // ---------- rendering ----------
 
     private Dictionary<string, (string Label, SolidColorBrush Brush)> AccountStyles()
     {
         var d = new Dictionary<string, (string, SolidColorBrush)>();
         var accounts = _accounts();
-        for (var i = 0; i < accounts.Count; i++) d[accounts[i].Id] = (accounts[i].Label, BrushFromHex(Palette[i % Palette.Length]));
+        for (var i = 0; i < accounts.Count; i++) d[accounts[i].Id] = (accounts[i].Label, Theme.BrushFromHex(Palette[i % Palette.Length]));
         return d;
     }
 
-    private (string Label, SolidColorBrush Brush) StyleFor(Dictionary<string, (string Label, SolidColorBrush Brush)> styles, string account) =>
-        styles.TryGetValue(account, out var s) ? s : ("(conta removida)", Grey);
+    private static (string Label, Brush Brush) StyleFor(Dictionary<string, (string Label, SolidColorBrush Brush)> styles, string account) =>
+        styles.TryGetValue(account, out var s) ? (s.Label, s.Brush) : ("(conta removida)", Theme.TextTertiary);
 
     private void Render()
     {
@@ -260,6 +306,28 @@ public sealed partial class HoursView : UserControl
             : "";
     }
 
+    /// <summary>Compact axis/scale label: "45m", "2h", "1h30".</summary>
+    private static string Short(long ms)
+    {
+        var minutes = (long)Math.Round(ms / 60000.0);
+        if (minutes < 60) return $"{minutes}m";
+        var h = minutes / 60;
+        var m = minutes % 60;
+        return m == 0 ? $"{h}h" : $"{h}h{m:00}";
+    }
+
+    /// <summary>Rounds the chart maximum up to a friendly value so gridlines read well.</summary>
+    private static long NiceMax(long ms)
+    {
+        long[] steps = [10, 15, 20, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480, 600, 720, 900, 1200, 1440];
+        var minutes = ms / 60000.0;
+        foreach (var s in steps)
+        {
+            if (minutes <= s) return s * 60000L;
+        }
+        return (long)(Math.Ceiling(minutes / 120) * 120 * 60000);
+    }
+
     private void RenderChart(Dictionary<string, (string Label, SolidColorBrush Brush)> styles)
     {
         var r = _report!;
@@ -267,45 +335,79 @@ public sealed partial class HoursView : UserControl
         _chart.ColumnDefinitions.Clear();
         _chart.RowDefinitions.Clear();
         _chart.RowDefinitions.Add(new RowDefinition { Height = new GridLength(ChartHeight) });
-        _chart.RowDefinitions.Add(new RowDefinition { Height = new GridLength(14) });
+        _chart.RowDefinitions.Add(new RowDefinition { Height = new GridLength(AxisHeight) });
         var n = r.Buckets.Count;
         if (n == 0) return;
-        var max = Math.Max(r.Buckets.Max(b => b.TotalMs), 1);
+        var rawMax = r.Buckets.Max(b => b.TotalMs);
+        var max = rawMax <= 0 ? 60 * 60000L : NiceMax(rawMax);
         var accountOrder = _accounts().Select(a => a.Id).ToList();
 
+        for (var i = 0; i < n; i++) _chart.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _chart.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ScaleColumnWidth) });
+
+        // gridlines (top, middle, baseline) + scale labels
+        foreach (var (frac, label) in new[] { (1.0, Short(max)), (0.5, Short(max / 2)), (0.0, (string?)null) })
+        {
+            var line = new Rectangle
+            {
+                Height = 1,
+                Fill = frac == 0 ? Theme.Divider : Theme.GridLine,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, Math.Round(ChartHeight * (1 - frac)) - (frac == 0 ? 1 : 0), 0, 0),
+                IsHitTestVisible = false,
+            };
+            Grid.SetColumnSpan(line, n);
+            _chart.Children.Add(line);
+            if (label is null) continue;
+            var t = new TextBlock
+            {
+                Text = label,
+                FontSize = 10,
+                Foreground = Theme.TextTertiary,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(0, Math.Round(ChartHeight * (1 - frac)) - 7, 0, 0),
+            };
+            Grid.SetColumn(t, n);
+            _chart.Children.Add(t);
+        }
+
+        var gap = n > 20 ? 1.0 : n > 10 ? 2.5 : 5;
+        var radius = n > 20 ? 1.5 : 3;
         for (var i = 0; i < n; i++)
         {
-            _chart.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var bucket = r.Buckets[i];
             var index = i;
+            var selected = _selectedColumns.Contains(i);
             var column = new Grid
             {
-                Background = _selectedColumns.Contains(i) ? SelectedBg : new SolidColorBrush(Colors.Transparent),
-                Margin = new Thickness(n > 20 ? 0.5 : 1.5, 0, n > 20 ? 0.5 : 1.5, 0),
+                Background = selected ? Theme.SubtleHover : Theme.Transparent,
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(gap / 2, 0, gap / 2, 1),
             };
-            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom };
-            if (bucket.TotalMs == 0)
-            {
-                stack.Children.Add(new Rectangle { Height = 1, Fill = Track });
-            }
-            else
+            column.PointerEntered += (_, _) => { if (!_selectedColumns.Contains(index)) column.Background = Theme.SubtlePressed; };
+            column.PointerExited += (_, _) => { if (!_selectedColumns.Contains(index)) column.Background = Theme.Transparent; };
+            var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 1 };
+            if (bucket.TotalMs > 0)
             {
                 // bottom-up: first account at the bottom
-                var parts = bucket.PerAccount.OrderBy(kv => accountOrder.IndexOf(kv.Key) is var ix && ix < 0 ? int.MaxValue : ix).ToList();
+                var parts = bucket.PerAccount.Where(kv => kv.Value > 0)
+                    .OrderBy(kv => accountOrder.IndexOf(kv.Key) is var ix && ix < 0 ? int.MaxValue : ix).ToList();
                 parts.Reverse();
-                foreach (var (acc, ms) in parts)
+                for (var p = 0; p < parts.Count; p++)
                 {
-                    stack.Children.Add(new Rectangle
+                    var (acc, ms) = parts[p];
+                    var top = p == 0;
+                    stack.Children.Add(new Border
                     {
-                        Height = Math.Max(1, ChartHeight * ms / max),
-                        Fill = StyleFor(styles, acc).Brush,
-                        RadiusX = 1.5,
-                        RadiusY = 1.5,
+                        Height = Math.Max(2, (ChartHeight - 2) * ms / max - (parts.Count > 1 ? 1 : 0)),
+                        Background = StyleFor(styles, acc).Brush,
+                        CornerRadius = top ? new CornerRadius(radius, radius, 0.5, 0.5) : new CornerRadius(0.5),
                     });
                 }
             }
             column.Children.Add(stack);
-            ToolTipService.SetToolTip(column, BucketTooltip(bucket, styles));
+            ToolTipService.SetToolTip(column, new ToolTip { Content = BucketTooltip(bucket, styles) });
             column.Tapped += (_, e) =>
             {
                 e.Handled = true;
@@ -317,10 +419,18 @@ public sealed partial class HoursView : UserControl
             var label = AxisLabel(i, n, bucket);
             if (label is not null)
             {
-                var t = new TextBlock { Text = label, FontSize = 9, Foreground = Grey, HorizontalAlignment = HorizontalAlignment.Left };
+                var t = new TextBlock
+                {
+                    Text = label,
+                    FontSize = 10,
+                    Foreground = Theme.TextTertiary,
+                    HorizontalAlignment = _period.Kind == PeriodKind.Week ? HorizontalAlignment.Center : HorizontalAlignment.Left,
+                    Margin = new Thickness(_period.Kind == PeriodKind.Week ? 0 : 1, 3, 0, 0),
+                    IsHitTestVisible = false,
+                };
                 Grid.SetColumn(t, i);
                 Grid.SetRow(t, 1);
-                Grid.SetColumnSpan(t, Math.Min(4, n - i));
+                if (_period.Kind != PeriodKind.Week) Grid.SetColumnSpan(t, Math.Min(4, n - i));
                 _chart.Children.Add(t);
             }
         }
@@ -333,24 +443,65 @@ public sealed partial class HoursView : UserControl
         _ => n <= 14 || i % 5 == 0 ? b.Start.ToString("dd", PtBr) : null,
     };
 
-    private string BucketTooltip(HoursBucket b, Dictionary<string, (string Label, SolidColorBrush Brush)> styles)
+    private UIElement BucketTooltip(HoursBucket b, Dictionary<string, (string Label, SolidColorBrush Brush)> styles)
     {
         var title = _period.HourlyBuckets
             ? $"{b.Start:HH:mm}–{b.End:HH:mm}"
-            : b.Start.ToString("ddd, dd/MM", PtBr);
-        var lines = new List<string> { $"{title} · {IntervalMath.FormatDuration(b.TotalMs)}" };
+            : Capitalize(b.Start.ToString("ddd, dd/MM", PtBr));
+        var panel = new StackPanel { Spacing = 3, MinWidth = 150 };
+        var head = new Grid { ColumnSpacing = 12 };
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        head.Children.Add(Theme.Text(title, "BodyStrongTextStyle"));
+        var total = Theme.Text(IntervalMath.FormatDuration(b.TotalMs), "BodyStrongTextStyle");
+        Grid.SetColumn(total, 1);
+        head.Children.Add(total);
+        panel.Children.Add(head);
         foreach (var (acc, ms) in b.PerAccount.OrderByDescending(kv => kv.Value))
         {
-            lines.Add($"  {StyleFor(styles, acc).Label}: {IntervalMath.FormatDuration(ms)}");
+            var (label, brush) = StyleFor(styles, acc);
+            panel.Children.Add(KeyValueRow(label, IntervalMath.FormatDuration(ms), brush));
         }
         var top = b.PerProject.OrderByDescending(kv => kv.Value).Take(4).ToList();
         if (top.Count > 0)
         {
-            lines.Add("Projetos:");
-            lines.AddRange(top.Select(kv => $"  {kv.Key}: {IntervalMath.FormatDuration(kv.Value)}"));
+            var h = Theme.Text("Projetos", "TertiaryCaptionTextStyle");
+            h.Margin = new Thickness(0, 4, 0, 0);
+            panel.Children.Add(h);
+            foreach (var (name, ms) in top) panel.Children.Add(KeyValueRow(name, IntervalMath.FormatDuration(ms), null));
         }
-        if (!_period.HourlyBuckets) lines.Add("(clique para ver o dia)");
-        return string.Join("\n", lines);
+        if (!_period.HourlyBuckets && b.TotalMs > 0)
+        {
+            var hint = Theme.Text("clique para ver o dia", "TertiaryCaptionTextStyle");
+            hint.Margin = new Thickness(0, 4, 0, 0);
+            panel.Children.Add(hint);
+        }
+        else if (_period.HourlyBuckets)
+        {
+            var hint = Theme.Text("clique para somar à seleção", "TertiaryCaptionTextStyle");
+            hint.Margin = new Thickness(0, 4, 0, 0);
+            panel.Children.Add(hint);
+        }
+        return panel;
+    }
+
+    private static Grid KeyValueRow(string key, string value, Brush? dot)
+    {
+        var g = new Grid { ColumnSpacing = 8 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        if (dot is not null) g.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = dot, VerticalAlignment = VerticalAlignment.Center });
+        var k = Theme.Text(key, "CaptionTextStyle");
+        k.TextTrimming = TextTrimming.CharacterEllipsis;
+        k.MaxWidth = 200;
+        Grid.SetColumn(k, 1);
+        g.Children.Add(k);
+        var v = Theme.Text(value, "CaptionTextStyle");
+        v.Foreground = Theme.TextPrimary;
+        Grid.SetColumn(v, 2);
+        g.Children.Add(v);
+        return g;
     }
 
     private void OnColumnTapped(int index)
@@ -363,7 +514,7 @@ public sealed partial class HoursView : UserControl
             return;
         }
         var day = _report.Buckets[index].Start;
-        foreach (var (k, b) in _kindButtons) b.IsChecked = k == PeriodKind.Day;
+        Theme.Select(_kindButtons, 0);
         _customRange.Visibility = Visibility.Collapsed;
         _period = ReportPeriod.DayOf(day);
         _selectedColumns.Clear();
@@ -379,18 +530,30 @@ public sealed partial class HoursView : UserControl
         {
             var (label, brush) = StyleFor(styles, a.Id);
             var hidden = _hiddenAccounts.Contains(a.Id);
-            var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Opacity = hidden ? 0.35 : 1, Background = new SolidColorBrush(Colors.Transparent) };
-            item.Children.Add(new Rectangle { Width = 8, Height = 8, RadiusX = 2, RadiusY = 2, Fill = brush, VerticalAlignment = VerticalAlignment.Center });
-            item.Children.Add(new TextBlock { Text = label, FontSize = 10, Foreground = Light });
-            ToolTipService.SetToolTip(item, hidden ? "Mostrar esta conta" : "Filtrar: ocultar esta conta");
-            var id = a.Id;
-            item.Tapped += (_, e) =>
+            var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+            content.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = brush, VerticalAlignment = VerticalAlignment.Center });
+            var text = Theme.Text(label, "CaptionTextStyle");
+            text.Foreground = Theme.TextPrimary;
+            text.MaxWidth = 90;
+            text.TextTrimming = TextTrimming.CharacterEllipsis;
+            content.Children.Add(text);
+            var chip = new Button
             {
-                e.Handled = true;
+                Style = Theme.Style("SubtleButtonStyle"),
+                Content = content,
+                Padding = new Thickness(8, 3, 9, 4),
+                CornerRadius = new CornerRadius(11),
+                Background = hidden ? Theme.Transparent : Theme.CardFill,
+                Opacity = hidden ? 0.45 : 1,
+            };
+            ToolTipService.SetToolTip(chip, hidden ? "Mostrar esta conta" : "Ocultar esta conta");
+            var id = a.Id;
+            chip.Click += (_, _) =>
+            {
                 if (!_hiddenAccounts.Add(id)) _hiddenAccounts.Remove(id);
                 _ = ReloadAsync();
             };
-            _legend.Children.Add(item);
+            _legend.Children.Add(chip);
         }
     }
 
@@ -417,95 +580,142 @@ public sealed partial class HoursView : UserControl
         var r = _report!;
         if (r.Projects.Count == 0)
         {
-            _projectList.Children.Add(new TextBlock { Text = "Nenhuma atividade neste período.", FontSize = 11, Foreground = Grey, Margin = new Thickness(0, 4, 0, 4) });
+            var empty = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 10) };
+            empty.Children.Add(Theme.Icon("", 18, Theme.TextTertiary));
+            empty.Children.Add(Theme.Text("Nenhuma atividade neste período.", "TertiaryCaptionTextStyle"));
+            _projectList.Children.Add(empty);
             return;
         }
         var max = Math.Max(1, r.Projects.Max(p => p.TotalMs));
         foreach (var p in r.Projects)
         {
             var expanded = _expandedProjects.Contains(p.Name);
-            var row = new Grid { ColumnSpacing = 6, Background = new SolidColorBrush(Colors.Transparent), Padding = new Thickness(0, 2, 0, 2) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) });
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(70) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(PillWidth) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
 
-            row.Children.Add(new TextBlock { Text = expanded ? "▾" : "▸", FontSize = 10, Foreground = Grey, VerticalAlignment = VerticalAlignment.Center });
-            var name = new TextBlock { Text = p.Name, FontSize = 11, Foreground = Light, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            var chevron = Theme.Icon(expanded ? "" : "", 8, Theme.TextTertiary);
+            chevron.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(chevron);
+            var name = Theme.Text(p.Name);
+            name.TextTrimming = TextTrimming.CharacterEllipsis;
+            name.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(name, 1);
             row.Children.Add(name);
 
-            var bar = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Height = 6 };
-            foreach (var (acc, ms) in p.PerAccount.OrderByDescending(kv => kv.Value))
-            {
-                bar.Children.Add(new Rectangle { Width = Math.Max(1, 70.0 * ms / max), Height = 6, Fill = StyleFor(styles, acc).Brush });
-            }
-            Grid.SetColumn(bar, 2);
-            row.Children.Add(bar);
+            var pill = Pill(p.PerAccount.OrderByDescending(kv => kv.Value).Select(kv => (StyleFor(styles, kv.Key).Brush, PillWidth * kv.Value / max)).ToList());
+            Grid.SetColumn(pill, 2);
+            row.Children.Add(pill);
 
-            var total = new TextBlock { Text = IntervalMath.FormatDuration(p.TotalMs), FontSize = 11, Foreground = Light, VerticalAlignment = VerticalAlignment.Center, MinWidth = 62, TextAlignment = TextAlignment.Right };
+            var total = Theme.Text(IntervalMath.FormatDuration(p.TotalMs), "CaptionTextStyle");
+            total.FontSize = 12;
+            total.TextAlignment = TextAlignment.Right;
+            total.HorizontalAlignment = HorizontalAlignment.Right;
+            total.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(total, 3);
             row.Children.Add(total);
 
-            ToolTipService.SetToolTip(row, ProjectTooltip(p, styles));
+            var rowHost = HoverRow(row, new Thickness(6, 6, 6, 6));
+            if (expanded) rowHost.Background = Theme.CardFill;
+            ToolTipService.SetToolTip(rowHost, new ToolTip { Content = ProjectTooltip(p, styles) });
             var projectName = p.Name;
-            row.Tapped += (_, e) =>
+            rowHost.Tapped += (_, e) =>
             {
                 e.Handled = true;
                 if (!_expandedProjects.Add(projectName)) _expandedProjects.Remove(projectName);
                 Render();
             };
-            _projectList.Children.Add(row);
+            _projectList.Children.Add(rowHost);
 
             if (!expanded) continue;
+            var sessions = new StackPanel { Spacing = 0, Margin = new Thickness(0, 0, 0, 4) };
             foreach (var s in p.Sessions)
             {
-                var srow = new Grid { ColumnSpacing = 6, Margin = new Thickness(18, 0, 0, 0) };
+                var srow = new Grid { ColumnSpacing = 8 };
                 srow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(6) });
                 srow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 srow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                srow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                srow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(58) });
                 srow.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = StyleFor(styles, s.Account).Brush, VerticalAlignment = VerticalAlignment.Center });
-                var title = new TextBlock
-                {
-                    Text = string.IsNullOrWhiteSpace(s.Title) ? "(sem título)" : s.Title,
-                    FontSize = 10,
-                    Foreground = Light,
-                    TextTrimming = TextTrimming.CharacterEllipsis,
-                };
+                var title = Theme.Text(string.IsNullOrWhiteSpace(s.Title) ? "(sem título)" : s.Title!, "CaptionTextStyle");
+                title.Foreground = Theme.TextPrimary;
+                title.TextTrimming = TextTrimming.CharacterEllipsis;
                 ToolTipService.SetToolTip(title, $"{s.Title}\n{s.Cwd}\nsessão {s.SessionId}");
                 Grid.SetColumn(title, 1);
                 srow.Children.Add(title);
-                var start = new TextBlock
-                {
-                    Text = DateTimeOffset.FromUnixTimeMilliseconds(s.StartMs).ToLocalTime().ToString("HH:mm dd/MM", PtBr),
-                    FontSize = 10,
-                    Foreground = Grey,
-                };
+                var start = Theme.Text(DateTimeOffset.FromUnixTimeMilliseconds(s.StartMs).ToLocalTime().ToString("HH:mm · dd/MM", PtBr), "TertiaryCaptionTextStyle");
                 Grid.SetColumn(start, 2);
                 srow.Children.Add(start);
-                var dur = new TextBlock { Text = IntervalMath.FormatDuration(s.DurationMs), FontSize = 10, Foreground = Grey, MinWidth = 56, TextAlignment = TextAlignment.Right };
+                var dur = Theme.Text(IntervalMath.FormatDuration(s.DurationMs), "CaptionTextStyle");
+                dur.HorizontalAlignment = HorizontalAlignment.Right;
                 Grid.SetColumn(dur, 3);
                 srow.Children.Add(dur);
-                _projectList.Children.Add(srow);
+                sessions.Children.Add(new Border { Child = srow, Padding = new Thickness(24, 4, 6, 4) });
             }
+            _projectList.Children.Add(sessions);
         }
     }
 
-    private static string ProjectTooltip(ProjectSummary p, Dictionary<string, (string Label, SolidColorBrush Brush)> styles)
+    /// <summary>Rounded pill bar made of coloured segments over a faint track.</summary>
+    private static Grid Pill(List<(Brush Brush, double Width)> segments)
     {
-        var lines = new List<string> { $"{p.Name} · {IntervalMath.FormatDuration(p.TotalMs)} · {p.Sessions.Count} sessão(ões)" };
+        var host = new Grid { Height = 6, VerticalAlignment = VerticalAlignment.Center };
+        host.Children.Add(new Border { Background = Theme.Track, CornerRadius = new CornerRadius(3) });
+        var stack = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1 };
+        for (var i = 0; i < segments.Count; i++)
+        {
+            var (brush, width) = segments[i];
+            var left = i == 0 ? 3 : 0;
+            var right = i == segments.Count - 1 ? 3 : 0;
+            stack.Children.Add(new Border
+            {
+                Width = Math.Max(3, width - (segments.Count > 1 ? 1 : 0)),
+                Background = brush,
+                CornerRadius = new CornerRadius(left, right, right, left),
+            });
+        }
+        host.Children.Add(stack);
+        return host;
+    }
+
+    /// <summary>Wraps a row in a rounded border with a hover fill.</summary>
+    internal static Border HoverRow(UIElement child, Thickness padding)
+    {
+        var b = new Border { Child = child, Padding = padding, CornerRadius = new CornerRadius(6), Background = Theme.Transparent };
+        b.BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(83) };
+        Brush? resting = null;
+        b.PointerEntered += (_, _) =>
+        {
+            resting = b.Background;
+            b.Background = Theme.SubtleHover;
+        };
+        b.PointerExited += (_, _) => b.Background = resting ?? Theme.Transparent;
+        return b;
+    }
+
+    private static UIElement ProjectTooltip(ProjectSummary p, Dictionary<string, (string Label, SolidColorBrush Brush)> styles)
+    {
+        var panel = new StackPanel { Spacing = 3, MinWidth = 170 };
+        panel.Children.Add(Theme.Text(p.Name, "BodyStrongTextStyle"));
+        panel.Children.Add(Theme.Text($"{IntervalMath.FormatDuration(p.TotalMs)} · {p.Sessions.Count} {(p.Sessions.Count == 1 ? "sessão" : "sessões")}", "CaptionTextStyle"));
         foreach (var (acc, ms) in p.PerAccount.OrderByDescending(kv => kv.Value))
         {
-            var label = styles.TryGetValue(acc, out var s) ? s.Label : "(conta removida)";
-            lines.Add($"  {label}: {IntervalMath.FormatDuration(ms)}");
+            var (label, brush) = StyleFor(styles, acc);
+            panel.Children.Add(KeyValueRow(label, IntervalMath.FormatDuration(ms), brush));
         }
         if (p.Tokens.Total > 0)
         {
-            lines.Add($"Tokens: entrada {Compact(p.Tokens.Input)} · saída {Compact(p.Tokens.Output)}");
-            lines.Add($"  cache lido {Compact(p.Tokens.CacheRead)} · cache criado {Compact(p.Tokens.CacheCreation)}");
+            var h = Theme.Text("Tokens", "TertiaryCaptionTextStyle");
+            h.Margin = new Thickness(0, 4, 0, 0);
+            panel.Children.Add(h);
+            panel.Children.Add(KeyValueRow("entrada", Compact(p.Tokens.Input), null));
+            panel.Children.Add(KeyValueRow("saída", Compact(p.Tokens.Output), null));
+            panel.Children.Add(KeyValueRow("cache lido", Compact(p.Tokens.CacheRead), null));
+            panel.Children.Add(KeyValueRow("cache criado", Compact(p.Tokens.CacheCreation), null));
         }
-        return string.Join("\n", lines);
+        return panel;
     }
 
     private static string Compact(long n) => n switch
@@ -515,11 +725,4 @@ public sealed partial class HoursView : UserControl
         >= 1_000 => (n / 1e3).ToString("0.#", PtBr) + "k",
         _ => n.ToString(PtBr),
     };
-
-    private static SolidColorBrush BrushFromHex(string hex)
-    {
-        var h = hex.TrimStart('#');
-        return new SolidColorBrush(Color.FromArgb(255,
-            Convert.ToByte(h[..2], 16), Convert.ToByte(h[2..4], 16), Convert.ToByte(h[4..6], 16)));
-    }
 }

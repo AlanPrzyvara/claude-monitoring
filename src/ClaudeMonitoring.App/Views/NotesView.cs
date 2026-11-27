@@ -7,7 +7,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
-using Windows.UI;
+using Windows.UI.Text;
 
 namespace ClaudeMonitoring.App.Views;
 
@@ -18,13 +18,14 @@ namespace ClaudeMonitoring.App.Views;
 /// </summary>
 public sealed partial class NotesView : UserControl
 {
+    private const string Placeholder = "Escreva uma tarefa…";
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
-    private static readonly SolidColorBrush Grey = new(Color.FromArgb(255, 154, 154, 163));
-    private static readonly SolidColorBrush Light = new(Color.FromArgb(255, 230, 230, 234));
 
     private readonly NotesStore _store;
-    private readonly StackPanel _lines = new() { Spacing = 0 };
-    private readonly TextBlock _title = new() { FontSize = 12, Foreground = Light, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel _lines = new() { Spacing = 1 };
+    private readonly TextBlock _title = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _historyChip;
+    private readonly TextBlock _hint;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _saveTimer;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _dayTimer;
     private readonly List<Row> _rows = [];
@@ -35,7 +36,7 @@ public sealed partial class NotesView : UserControl
     private sealed class Row
     {
         public required NoteLine Line { get; init; }
-        public required Grid Root { get; init; }
+        public required Border Root { get; init; }
         public required CheckBox Check { get; init; }
         public required TextBlock Bullet { get; init; }
         public required TextBox Box { get; init; }
@@ -46,6 +47,27 @@ public sealed partial class NotesView : UserControl
         _store = store;
         Width = HoursView.ViewWidth;
         _doc = _store.LoadLive(DateTime.Today);
+        _title.Style = Theme.Style("BodyStrongTextStyle");
+        _historyChip = Theme.Chip("histórico", Theme.WarningSoft, Theme.Warning, "");
+        _historyChip.Visibility = Visibility.Collapsed;
+        _hint = Theme.Text("Enter nova linha  ·  \"texto:\" grupo  ·  \"- texto\" nota  ·  itens marcados somem no dia seguinte", "TertiaryCaptionTextStyle");
+        _hint.FontSize = 10;
+        _hint.TextWrapping = TextWrapping.Wrap;
+        _hint.Margin = new Thickness(4, 0, 4, 0);
+
+        // borderless, transparent text boxes in every state (the row draws its own hover/focus fill)
+        foreach (var key in new[]
+                 {
+                     "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused",
+                     "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "TextControlBorderBrushFocused",
+                 })
+        {
+            Resources[key] = new SolidColorBrush(Colors.Transparent);
+        }
+        Resources["TextControlPlaceholderForeground"] = Theme.TextTertiary;
+        Resources["TextControlPlaceholderForegroundPointerOver"] = Theme.TextTertiary;
+        Resources["TextControlPlaceholderForegroundFocused"] = Theme.TextTertiary;
+        Resources["TextControlForegroundFocused"] = Theme.TextPrimary;
 
         _saveTimer = DispatcherQueue.CreateTimer();
         _saveTimer.Interval = TimeSpan.FromSeconds(1);
@@ -72,33 +94,38 @@ public sealed partial class NotesView : UserControl
 
     private UIElement BuildLayout()
     {
-        var root = new StackPanel { Spacing = 6 };
+        var root = new StackPanel { Spacing = 8 };
         var nav = new Grid();
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var prev = NavButton("‹", -1);
-        var next = NavButton("›", 1);
-        Grid.SetColumn(_title, 1);
+        var prev = NavButton("", "Dia anterior (histórico)", -1);
+        var next = NavButton("", "Próximo dia", 1);
+        var center = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
+        center.Children.Add(_title);
+        center.Children.Add(_historyChip);
+        Grid.SetColumn(center, 1);
         Grid.SetColumn(next, 2);
         nav.Children.Add(prev);
-        nav.Children.Add(_title);
+        nav.Children.Add(center);
         nav.Children.Add(next);
         root.Children.Add(nav);
-        root.Children.Add(new ScrollViewer { Content = _lines, MaxHeight = 320, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
-        root.Children.Add(new TextBlock
+
+        var scroller = new ScrollViewer
         {
-            Text = "Enter: nova linha · \"texto:\" grupo · \"- texto\" nota · itens marcados somem no dia seguinte",
-            FontSize = 9,
-            Foreground = Grey,
-            TextWrapping = TextWrapping.Wrap,
-        });
+            Content = _lines,
+            MaxHeight = 320,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
+        root.Children.Add(Theme.Card(scroller, new Thickness(4, 4, 4, 4)));
+        root.Children.Add(_hint);
         return root;
     }
 
-    private Button NavButton(string text, int dir)
+    private Button NavButton(string glyph, string tooltip, int dir)
     {
-        var b = new Button { Content = text, FontSize = 14, Padding = new Thickness(10, 0, 10, 2), MinHeight = 0, Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0) };
+        var b = Theme.IconButton(glyph, tooltip, 11);
         b.Click += (_, _) => Navigate(dir);
         return b;
     }
@@ -132,34 +159,76 @@ public sealed partial class NotesView : UserControl
     private void ShowLive()
     {
         _historyIndex = -1;
-        _title.Text = "Hoje · " + DateTime.Today.ToString("ddd dd/MM", PtBr);
+        _title.Text = "Hoje · " + DateTime.Today.ToString("ddd dd/MM", PtBr).Replace(".", "");
+        _historyChip.Visibility = Visibility.Collapsed;
+        _hint.Visibility = Visibility.Visible;
         _lines.Children.Clear();
         _rows.Clear();
         foreach (var line in _doc.Lines) AddRow(line, _rows.Count);
+        UpdatePlaceholders();
     }
 
     private Row AddRow(NoteLine line, int index)
     {
-        var grid = new Grid { ColumnSpacing = 2 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
+        var grid = new Grid { ColumnSpacing = 0 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var check = new CheckBox { IsChecked = line.Checked, MinWidth = 0, MinHeight = 0, Padding = new Thickness(0), Margin = new Thickness(2, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        var bullet = new TextBlock { Text = "•", Foreground = Grey, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var check = new CheckBox
+        {
+            IsChecked = line.Checked,
+            MinWidth = 0,
+            MinHeight = 0,
+            Width = 20,
+            Height = 20,
+            Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var bullet = new TextBlock
+        {
+            Text = "•",
+            FontSize = 14,
+            Foreground = Theme.TextTertiary,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         var box = new TextBox
         {
             Text = line.Text,
-            FontSize = 12,
+            FontSize = 13,
+            FontFamily = Theme.TextFont,
             BorderThickness = new Thickness(0),
-            Background = new SolidColorBrush(Colors.Transparent),
-            Padding = new Thickness(4, 3, 4, 3),
+            Padding = new Thickness(2, 5, 6, 5),
             MinHeight = 0,
+            TextWrapping = TextWrapping.Wrap,
+            IsSpellCheckEnabled = false,
         };
         Grid.SetColumn(box, 1);
         grid.Children.Add(check);
         grid.Children.Add(bullet);
         grid.Children.Add(box);
-        var row = new Row { Line = line, Root = grid, Check = check, Bullet = bullet, Box = box };
+        var host = new Border
+        {
+            Child = grid,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(2, 0, 2, 0),
+            Background = Theme.Transparent,
+            BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(83) },
+        };
+        var row = new Row { Line = line, Root = host, Check = check, Bullet = bullet, Box = box };
 
+        host.PointerEntered += (_, _) => { if (!ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), box)) host.Background = Theme.SubtlePressed; };
+        host.PointerExited += (_, _) => { if (!ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), box)) host.Background = Theme.Transparent; };
+        box.GotFocus += (_, _) =>
+        {
+            host.Background = Theme.SubtleHover;
+            box.PlaceholderText = Placeholder;
+        };
+        box.LostFocus += (_, _) =>
+        {
+            host.Background = Theme.Transparent;
+            UpdatePlaceholders();
+        };
         check.Click += (_, _) =>
         {
             line.Checked = check.IsChecked == true;
@@ -175,9 +244,17 @@ public sealed partial class NotesView : UserControl
         };
         box.PreviewKeyDown += (_, e) => OnKey(row, e);
         ApplyStyle(row);
-        _lines.Children.Insert(index, grid);
+        _lines.Children.Insert(index, host);
         _rows.Insert(index, row);
         return row;
+    }
+
+    private void UpdatePlaceholders()
+    {
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            _rows[i].Box.PlaceholderText = _rows.Count == 1 ? Placeholder : "";
+        }
     }
 
     private static void ApplyStyle(Row row)
@@ -186,7 +263,12 @@ public sealed partial class NotesView : UserControl
         row.Check.Visibility = kind == NoteLineKind.Item ? Visibility.Visible : Visibility.Collapsed;
         row.Bullet.Visibility = kind == NoteLineKind.Note ? Visibility.Visible : Visibility.Collapsed;
         row.Box.FontWeight = kind == NoteLineKind.Group ? FontWeights.SemiBold : FontWeights.Normal;
-        row.Box.Opacity = kind == NoteLineKind.Item && row.Line.Checked ? 0.5 : 1;
+        row.Box.Opacity = kind == NoteLineKind.Item && row.Line.Checked ? 0.45 : 1;
+        row.Root.Margin = kind == NoteLineKind.Group ? new Thickness(0, 4, 0, 0) : new Thickness(0);
+        // group titles start at the left edge (no checkbox gutter)
+        Grid.SetColumn(row.Box, kind == NoteLineKind.Group ? 0 : 1);
+        Grid.SetColumnSpan(row.Box, kind == NoteLineKind.Group ? 2 : 1);
+        row.Box.Padding = kind == NoteLineKind.Group ? new Thickness(8, 6, 6, 3) : new Thickness(2, 5, 6, 5);
     }
 
     private void OnKey(Row row, KeyRoutedEventArgs e)
@@ -202,6 +284,7 @@ public sealed partial class NotesView : UserControl
                 if (row.Line.Kind == NoteLineKind.Note) newLine.Text = "- ";
                 _doc.Lines.Insert(index + 1, newLine);
                 var added = AddRow(newLine, index + 1);
+                UpdatePlaceholders();
                 Focus(added, atEnd: true);
                 MarkEdited();
                 break;
@@ -212,6 +295,7 @@ public sealed partial class NotesView : UserControl
                 _doc.Lines.Remove(row.Line);
                 _rows.RemoveAt(index);
                 _lines.Children.Remove(row.Root);
+                UpdatePlaceholders();
                 Focus(_rows[Math.Max(0, index - 1)], atEnd: true);
                 MarkEdited();
                 break;
@@ -261,29 +345,55 @@ public sealed partial class NotesView : UserControl
         _lines.Children.Clear();
         _rows.Clear();
         var date = DateTime.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-        _title.Text = date.ToString("ddd dd/MM/yyyy", PtBr) + " (histórico)";
+        _title.Text = date.ToString("ddd dd/MM/yyyy", PtBr).Replace(".", "");
+        _historyChip.Visibility = Visibility.Visible;
+        _hint.Visibility = Visibility.Collapsed;
         var snapshot = _store.LoadSnapshot(day);
         if (snapshot is null) return;
         foreach (var l in snapshot.Lines)
         {
-            var prefix = l.Kind switch
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            UIElement? marker = l.Kind switch
             {
-                NoteLineKind.Item => l.Checked ? "☑ " : "☐ ",
-                NoteLineKind.Note => "• ",
-                _ => "",
+                NoteLineKind.Item => CheckMark(l.Checked),
+                NoteLineKind.Note => new TextBlock { Text = "•", FontSize = 14, Foreground = Theme.TextTertiary, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                _ => null,
             };
-            _lines.Children.Add(new TextBlock
+            if (marker is not null) grid.Children.Add(marker);
+            var text = new TextBlock
             {
-                Text = prefix + (l.Kind == NoteLineKind.Note ? l.Text.TrimStart('-', ' ') : l.Text),
-                FontSize = 12,
-                Foreground = l.Kind == NoteLineKind.Item && l.Checked ? Grey : Light,
+                Text = l.Kind == NoteLineKind.Note ? l.Text.TrimStart('-', ' ') : l.Text,
+                FontSize = 13,
+                FontFamily = Theme.TextFont,
+                Foreground = l.Kind == NoteLineKind.Item && l.Checked ? Theme.TextTertiary : Theme.TextPrimary,
                 FontWeight = l.Kind == NoteLineKind.Group ? FontWeights.SemiBold : FontWeights.Normal,
+                TextDecorations = l.Kind == NoteLineKind.Item && l.Checked ? TextDecorations.Strikethrough : TextDecorations.None,
                 TextWrapping = TextWrapping.Wrap,
                 IsTextSelectionEnabled = true,
-                Margin = new Thickness(4, 2, 4, 2),
-            });
+                Margin = new Thickness(2, 5, 6, 5),
+            };
+            Grid.SetColumn(text, l.Kind == NoteLineKind.Group ? 0 : 1);
+            Grid.SetColumnSpan(text, l.Kind == NoteLineKind.Group ? 2 : 1);
+            if (l.Kind == NoteLineKind.Group) text.Margin = new Thickness(8, 6, 6, 3);
+            grid.Children.Add(text);
+            _lines.Children.Add(new Border { Child = grid, Padding = new Thickness(2, 0, 2, 0), Margin = l.Kind == NoteLineKind.Group ? new Thickness(0, 4, 0, 0) : new Thickness(0) });
         }
     }
+
+    private static Border CheckMark(bool isChecked) => new()
+    {
+        Width = 16,
+        Height = 16,
+        CornerRadius = new CornerRadius(4),
+        BorderThickness = new Thickness(isChecked ? 0 : 1),
+        BorderBrush = Theme.TextTertiary,
+        Background = isChecked ? Theme.Accent : Theme.Transparent,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = isChecked ? Theme.Icon("", 10, Theme.Get<Brush>("TextOnAccentBrush")) : null,
+    };
 
     /// <summary>Flushes pending edits (called on app exit).</summary>
     public void Flush() => SaveNow();
