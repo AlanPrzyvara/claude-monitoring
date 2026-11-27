@@ -11,14 +11,42 @@ trabalhadas com o Claude Code** e um checklist diário de **notas**.
 Feito em C# / .NET com WinUI 3 (Windows App SDK). É uma reimplementação para Windows do comportamento do app
 de macOS "Uso Claude" (nenhum código foi copiado).
 
+## Capturas de tela
+
+<p align="center">
+  <img src="docs/screenshots/widget.png" alt="Janela flutuante com duas contas" width="372">
+</p>
+<p align="center"><em>Janela flutuante: um cartão por conta, com sessão e semana; a conta com mais folga aparece como recomendada.</em></p>
+
+<table>
+  <tr>
+    <td align="center" valign="top"><img src="docs/screenshots/hours.png" alt="Gaveta Horas" width="300"><br><em>Gaveta "Horas": total do período, gráfico por conta e projetos.</em></td>
+    <td align="center" valign="top"><img src="docs/screenshots/notes.png" alt="Gaveta Notas" width="300"><br><em>Gaveta "Notas": checklist diário com grupos e notas livres.</em></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/accounts.png" alt="Janela Contas e login" width="560">
+</p>
+<p align="center"><em>"Contas e login": contas do Claude Code e login opcional pelo navegador.</em></p>
+
+<p align="center">
+  <img src="docs/screenshots/tray.png" alt="Ícone da bandeja em barra escura e clara" width="388">
+</p>
+<p align="center"><em>Ícone da bandeja: % da sessão na cor do limite e barrinha da semana, legível em barra escura ou clara.</em></p>
+
+<sub>Capturas feitas em modo de demonstração (<code>CLAUDE_MONITORING_DEMO=1</code>) com dados de exemplo.</sub>
+
 ## Funcionalidades
 
-- **Janela flutuante** sem bordas, escura, arrastável de qualquer ponto, com cantos arredondados.
-  - Um cartão por conta com dois anéis: **sessão** (`sessão · em 2h40`) e **semana** (`semana · dom 22:00`).
+- **Janela flutuante** sem bordas, escura e translúcida (acrílico do Windows 11), arrastável de qualquer ponto,
+  com cantos arredondados.
+  - Um cartão por conta com dois anéis: **Sessão** (`renova em 2h40`) e **Semana** (`renova dom 22:00`).
   - Cores: verde abaixo de 50%, amarelo de 50% a 80%, vermelho acima de 80%.
-  - Com mais de uma conta, a **conta recomendada** (a com mais folga) ganha borda verde.
+  - Com mais de uma conta, a **conta recomendada** (a com mais folga) ganha destaque e o selo "recomendada".
   - Sem conexão, os últimos números continuam visíveis (anéis esmaecidos e aviso "sem conexão").
-  - 📌 fixa a janela por cima das outras; **Ctrl + roda do mouse** muda o zoom (0,8× a 2,5×).
+  - Botões no topo: atualizar, contas e login, fixar por cima das outras janelas (alfinete) e abrir a gaveta
+    de horas e notas. **Ctrl + roda do mouse** muda o zoom (0,8× a 2,5×).
   - Clique no fundo atualiza tudo (no máximo a cada 10 s); clique num cartão atualiza (a cada 5 s).
   - Posição, zoom e fixação são lembrados.
 - **Ícone na bandeja** desenhado na hora com o % da sessão (cor pelo limite) e uma barrinha da semana;
@@ -32,7 +60,7 @@ de macOS "Uso Claude" (nenhum código foi copiado).
 - **Iniciar com o Windows** (chave `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
 - Atualização a cada 150 s em segundo plano (`PeriodicTimer`, sem loops ocupados).
 
-### Gaveta "▾ Horas · Notas"
+### Gaveta "Horas · Notas"
 
 - **Horas**: períodos Dia / Semana / Mês / Personalizado com navegação ‹ ›, total grande ("5h 47min", e média
   por dia no personalizado), gráfico de barras empilhadas por conta (por hora no dia, por dia nos demais) com
