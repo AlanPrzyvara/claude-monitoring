@@ -138,6 +138,44 @@ internal static class NativeMethods
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct DWM_BLURBEHIND
+    {
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.Bool)] public bool fEnable;
+        public IntPtr hRgnBlur;
+        [MarshalAs(UnmanagedType.Bool)] public bool fTransitionOnMaximized;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmEnableBlurBehindWindow(IntPtr hwnd, ref DWM_BLURBEHIND blurBehind);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("gdi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DeleteObject(IntPtr obj);
+
+    /// <summary>
+    /// Makes DWM honour the alpha channel of the window surface (blur-behind with an empty region = no blur),
+    /// which is what lets a translucent backdrop brush show the desktop behind the window.
+    /// </summary>
+    public static void SetPerPixelAlpha(IntPtr hwnd, bool enable)
+    {
+        try
+        {
+            var region = enable ? CreateRectRgn(-2, -2, -1, -1) : IntPtr.Zero;
+            var bb = new DWM_BLURBEHIND { dwFlags = enable ? 0x1u | 0x2u : 0x1u, fEnable = enable, hRgnBlur = region };
+            DwmEnableBlurBehindWindow(hwnd, ref bb);
+            if (region != IntPtr.Zero) DeleteObject(region);
+        }
+        catch
+        {
+            // not available: the window just stays opaque
+        }
+    }
+
     /// <summary>Small-icon size (tray icon) in physical pixels at the system DPI.</summary>
     public static int SmallIconSize()
     {

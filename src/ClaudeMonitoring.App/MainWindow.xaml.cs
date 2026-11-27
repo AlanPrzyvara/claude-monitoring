@@ -81,9 +81,7 @@ public sealed partial class MainWindow : Window
         NativeMethods.SetBorderColor(hwnd, 0x2C2C33);
         AppWindow.Resize(new SizeInt32(372, 160));
 
-        // translucent dark acrylic; solid fallback when unsupported
-        if (WidgetBackdrop.IsSupported) SystemBackdrop = new WidgetBackdrop();
-        else RootGrid.Background = Theme.Get<Brush>("WindowFallbackBrush");
+        ApplyAppearance();
 
         var (track, tabs) = Theme.Segmented(["Horas", "Notas"], 0, i => OpenDrawer(i == 1 ? "notes" : "hours"));
         _tabs = tabs;
@@ -135,6 +133,30 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Opens "Contas e login" (header gear button).</summary>
     public Action? OpenSettings { get; set; }
+
+    /// <summary>Applies the backdrop, opacities and accent effects from <see cref="AppSettings.Appearance"/> (live).</summary>
+    public void ApplyAppearance()
+    {
+        var a = _settings.Appearance;
+        var tint = Services.AppearanceService.Parse(a.TintColor, Windows.UI.Color.FromArgb(255, 21, 21, 26));
+        var mode = a.Backdrop;
+        if (mode != AppearanceSettings.Solid && !WidgetBackdrop.IsSupported(mode)) mode = AppearanceSettings.Solid;
+        if (mode == AppearanceSettings.Solid)
+        {
+            SystemBackdrop = null;
+            RootGrid.Background = new SolidColorBrush(tint);
+        }
+        else
+        {
+            RootGrid.Background = Theme.Transparent;
+            if (SystemBackdrop is WidgetBackdrop current && current.Mode == mode) current.Update(tint, a.BackgroundOpacity);
+            else SystemBackdrop = new WidgetBackdrop(mode, tint, a.BackgroundOpacity);
+        }
+        NativeMethods.SetPerPixelAlpha(_hwnd, mode == AppearanceSettings.Transparent);
+        ZoomBox.Opacity = a.ContentOpacity;
+        AccentGlow.Visibility = a.AccentEffects ? Visibility.Visible : Visibility.Collapsed;
+        ViewModel.AccentEffects = a.AccentEffects;
+    }
 
     public void SetDrawerViews(UIElement hours, UIElement notes)
     {

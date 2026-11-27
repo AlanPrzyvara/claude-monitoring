@@ -29,7 +29,7 @@ public sealed partial class AccountCardViewModel : ObservableObject
     [ObservableProperty] public partial string WeeklyReset { get; set; } = "";
     [ObservableProperty] public partial bool IsStale { get; set; }
     [ObservableProperty] public partial string StatusText { get; set; } = "carregando…";
-    [ObservableProperty] public partial string StatusGlyph { get; set; } = "";
+    [ObservableProperty] public partial string StatusGlyph { get; set; } = "\uE823";
     [ObservableProperty] public partial Brush StatusBrush { get; set; } = Theme.TextSecondary;
     [ObservableProperty] public partial Visibility RingsVisibility { get; set; } = Visibility.Collapsed;
     [ObservableProperty] public partial Visibility StatusVisibility { get; set; } = Visibility.Visible;
@@ -46,11 +46,13 @@ public sealed partial class AccountCardViewModel : ObservableObject
         Label = account.Label;
     }
 
-    public void SetRecommended(bool recommended)
+    /// <param name="highlight">accent border/tint on the card</param>
+    /// <param name="showChip">"recomendada" chip (only meaningful with more than one account)</param>
+    public void SetRecommended(bool highlight, bool showChip)
     {
-        BorderBrush = recommended ? Theme.RecommendedStroke : Theme.CardStroke;
-        CardBackground = recommended ? Theme.RecommendedFill : Theme.CardSheen;
-        RecommendedVisibility = recommended ? Visibility.Visible : Visibility.Collapsed;
+        BorderBrush = highlight ? Theme.RecommendedStroke : Theme.CardStroke;
+        CardBackground = highlight ? Theme.RecommendedFill : Theme.CardSheen;
+        RecommendedVisibility = showChip ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void Apply(AccountState state)
@@ -85,9 +87,9 @@ public sealed partial class AccountCardViewModel : ObservableObject
         IsStale = false;
         (StatusText, StatusGlyph, StatusBrush) = s.Status switch
         {
-            AccountStatus.Loading => ("carregando…", "", Theme.TextSecondary),
-            AccountStatus.LoginExpired => ("login expirado — " + (s.Message ?? UsageService.MsgOpenClaudeCode), "", Theme.Warning),
-            _ => ("indisponível" + (string.IsNullOrEmpty(s.Message) ? "" : " — " + s.Message), "", Theme.Warning),
+            AccountStatus.Loading => ("carregando…", "\uE823", Theme.TextSecondary),
+            AccountStatus.LoginExpired => ("login expirado — " + (s.Message ?? UsageService.MsgOpenClaudeCode), "\uE8D7", Theme.Warning),
+            _ => ("indisponível" + (string.IsNullOrEmpty(s.Message) ? "" : " — " + s.Message), "\uE7BA", Theme.Warning),
         };
     }
 }

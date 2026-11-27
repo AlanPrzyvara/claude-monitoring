@@ -56,9 +56,10 @@ public partial class App : Application
 
         ViewModel.SyncAccounts(Settings.Accounts, id => _usage.GetState(id));
 
+        Services.AppearanceService.ApplyResources(Settings.Appearance);
         _window = new MainWindow(ViewModel, Settings, SaveSettings, OnRefreshRequested);
         _window.ShownChanged += visible => _tray?.SetWindowVisible(visible);
-        _window.OpenSettings = OpenAccountsWindow;
+        _window.OpenSettings = () => OpenSettingsWindow("appearance");
 
         _tray = new TrayService(new TrayActions
         {
@@ -90,6 +91,25 @@ public partial class App : Application
     private void OnServicesStarting() => OnServicesStartingCore();
 
     public void SaveSettings() => _settingsStore?.Save(Settings);
+
+    private DispatcherQueueTimer? _appearanceSave;
+
+    /// <summary>Re-applies <see cref="AppSettings.Appearance"/> everywhere (live) and saves shortly after.</summary>
+    public void AppearanceChanged()
+    {
+        Settings.Appearance.Normalize();
+        Services.AppearanceService.ApplyResources(Settings.Appearance);
+        _window?.ApplyAppearance();
+        if (_appearanceSave is null)
+        {
+            _appearanceSave = _dispatcher!.CreateTimer();
+            _appearanceSave.Interval = TimeSpan.FromMilliseconds(400);
+            _appearanceSave.IsRepeating = false;
+            _appearanceSave.Tick += (_, _) => SaveSettings();
+        }
+        _appearanceSave.Stop();
+        _appearanceSave.Start();
+    }
 
     /// <summary>Called when a second instance is launched: bring the window up.</summary>
     public void OnRedirectedActivation() => _dispatcher?.TryEnqueue(() => _window?.ShowWindow());
@@ -135,9 +155,7 @@ public partial class App : Application
         _tray.Update(u.SessionPercent, u.WeeklyPercent, acc.State.Stale, $"{prefix}Sessão {u.SessionPercent}% · Semana {u.WeeklyPercent}%{stale}");
     }
 
-    private void OpenAccountsWindow() => OpenAccountsWindowCore();
-
-    partial void OpenAccountsWindowCore();
+    private void OpenAccountsWindow() => OpenSettingsWindow("accounts");
 
     private void ToggleHoursTracking() => ToggleHoursTrackingCore();
 

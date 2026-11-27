@@ -12,7 +12,10 @@ using Windows.UI;
 
 namespace ClaudeMonitoring.App.Views;
 
-/// <summary>"Contas e login…": manage accounts, Claude Code config dirs and the optional browser login.</summary>
+/// <summary>
+/// "Configurações": <b>Aparência</b> (backdrop, opacities, accent) and <b>Contas</b> (accounts, Claude Code
+/// config dirs and the optional browser login).
+/// </summary>
 public sealed partial class AccountsWindow : Window
 {
     private readonly App _app;
@@ -28,6 +31,11 @@ public sealed partial class AccountsWindow : Window
     private AuthorizationRequest? _manualRequest;
     private string? _manualLabel;
     private string? _reloginAccountId;
+    private readonly Border _sectionHost = new();
+    private readonly UIElement _accountsPage;
+    private readonly UIElement _appearancePage;
+    private readonly List<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton> _sections;
+    private readonly ScrollViewer _scroller;
 
     public AccountsWindow(App app)
     {
@@ -43,14 +51,30 @@ public sealed partial class AccountsWindow : Window
         };
         _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
             _statusBar.Visibility = string.IsNullOrEmpty(_status.Text) ? Visibility.Collapsed : Visibility.Visible);
-        var root = WindowChrome.Apply(this, "Claude Monitoring — Contas e login");
+        var root = WindowChrome.Apply(this, "Claude Monitoring — Configurações");
         var scale = (WinRT.Interop.WindowNative.GetWindowHandle(this) is var h && GetDpiForWindow(h) is var dpi and > 0) ? dpi / 96.0 : 1.0;
-        AppWindow.Resize(new SizeInt32((int)(640 * scale), (int)(780 * scale)));
-        var scroller = new ScrollViewer { Content = BuildLayout(), Padding = new Thickness(28, 6, 28, 24) };
+        AppWindow.Resize(new SizeInt32((int)(640 * scale), (int)(800 * scale)));
+        _accountsPage = BuildLayout();
+        _appearancePage = new AppearancePage(app);
+
+        var page = new StackPanel { Spacing = 14 };
+        var title = Theme.Text("Configurações", "DisplayTextStyle");
+        title.FontSize = 24;
+        page.Children.Add(title);
+        var (track, items) = Theme.Segmented(["Aparência", "Contas"], 0, i => ShowSection(i == 0 ? "appearance" : "accounts"));
+        _sections = items;
+        track.HorizontalAlignment = HorizontalAlignment.Left;
+        track.Width = 280;
+        page.Children.Add(track);
+        page.Children.Add(_sectionHost);
+        _sectionHost.Child = _appearancePage;
+
+        var scroller = _scroller = new ScrollViewer { Content = page, Padding = new Thickness(28, 6, 28, 24) };
         Grid.SetRow(scroller, 1);
         // open without a focused text box (no caret / accent underline)
         scroller.IsTabStop = true;
-        root.Loaded += (_, _) => scroller.Focus(FocusState.Programmatic);
+        scroller.UseSystemFocusVisuals = false;
+        root.Loaded += (_, _) => scroller.Focus(FocusState.Pointer);
         root.Children.Add(scroller);
         Content = root;
         Closed += (_, _) => _loginCts?.Cancel();
@@ -59,6 +83,15 @@ public sealed partial class AccountsWindow : Window
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    /// <summary>Shows "appearance" or "accounts".</summary>
+    public void ShowSection(string section)
+    {
+        var accounts = section == "accounts";
+        Theme.Select(_sections, accounts ? 1 : 0);
+        _sectionHost.Child = accounts ? _accountsPage : _appearancePage;
+        _scroller.ChangeView(null, 0, null, true);
+    }
 
     private static TextBox Field(string placeholder) => new()
     {
@@ -84,12 +117,8 @@ public sealed partial class AccountsWindow : Window
     private StackPanel BuildLayout()
     {
         var p = new StackPanel { Spacing = 12 };
-        var title = Theme.Text("Contas e login", "DisplayTextStyle");
-        title.FontSize = 24;
-        p.Children.Add(title);
         p.Children.Add(Note("Cada conta mostra um cartão no monitor. A conta com mais folga é marcada como recomendada."));
 
-        p.Children.Add(Header("Contas"));
         p.Children.Add(_list);
         p.Children.Add(_statusBar);
 
@@ -139,7 +168,7 @@ public sealed partial class AccountsWindow : Window
         return p;
     }
 
-    private static TextBlock Header(string text)
+    internal static TextBlock Header(string text)
     {
         var t = Theme.Text(text, "BodyStrongTextStyle");
         t.FontSize = 14;
@@ -147,7 +176,7 @@ public sealed partial class AccountsWindow : Window
         return t;
     }
 
-    private static TextBlock Note(string text)
+    internal static TextBlock Note(string text)
     {
         var t = Theme.Text(text, "CaptionTextStyle");
         t.FontSize = 12;

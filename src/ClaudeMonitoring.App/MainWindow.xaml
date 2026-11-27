@@ -10,6 +10,8 @@
     <Grid x:Name="RootGrid" Background="Transparent" RequestedTheme="Dark">
         <!-- Fixed-size Viewbox (content size x zoom): the window animates around it without distorting it. -->
         <Viewbox x:Name="ZoomBox" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <Grid x:Name="ContentRoot">
+            <Rectangle x:Name="AccentGlow" Fill="{StaticResource AccentGlowBrush}" IsHitTestVisible="False" />
             <StackPanel x:Name="ContentPanel" Width="372" Padding="{StaticResource WindowPadding}" Spacing="10">
 
                 <!-- Header -->
@@ -39,7 +41,7 @@
                             </FontIcon>
                         </Button>
                         <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" Click="OnSettingsClick"
-                                ToolTipService.ToolTip="Contas e login" AutomationProperties.Name="Contas e login">
+                                ToolTipService.ToolTip="Configurações" AutomationProperties.Name="Configurações">
                             <FontIcon Glyph="&#xE713;" FontSize="13" />
                         </Button>
                         <Button x:Name="PinButton" Style="{StaticResource IconButtonStyle}" Click="OnPinClick" AutomationProperties.Name="Fixar no topo">
@@ -86,7 +88,7 @@
                                                 ToolTipService.ToolTip="Conta com mais folga agora">
                                             <StackPanel Orientation="Horizontal" Spacing="4">
                                                 <FontIcon Glyph="&#xE735;" FontFamily="{StaticResource IconFont}" FontSize="9" Foreground="{StaticResource AccentBrush}" />
-                                                <TextBlock Text="recomendada" FontSize="10" FontWeight="SemiBold" Foreground="#FFEFA184" />
+                                                <TextBlock Text="recomendada" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource AccentTextBrush}" />
                                             </StackPanel>
                                         </Border>
                                         <Border Grid.Column="2" Style="{StaticResource ChipBorderStyle}" Background="{StaticResource WarningSoftBrush}"
@@ -142,6 +144,7 @@
                     <ContentControl x:Name="DrawerContent" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" IsTabStop="False" />
                 </StackPanel>
             </StackPanel>
+            </Grid>
         </Viewbox>
     </Grid>
 </Window>

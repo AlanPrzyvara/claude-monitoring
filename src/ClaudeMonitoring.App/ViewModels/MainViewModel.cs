@@ -11,6 +11,18 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty] public partial string? RecommendedId { get; set; }
 
+    /// <summary>"Efeitos de destaque" (Aparência).</summary>
+    public bool AccentEffects
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            UpdateRecommendation();
+        }
+    } = true;
+
     /// <summary>"atualizado agora" / "atualizado há 3 min" (newest successful update of any account).</summary>
     [ObservableProperty] public partial string LastUpdatedText { get; set; } = "carregando…";
 
@@ -77,8 +89,14 @@ public sealed partial class MainViewModel : ObservableObject
         RecommendedId = Recommendation.Pick(Accounts
             .Where(c => c.State.HasUsage)
             .Select(c => new RecommendationCandidate(c.Id, c.State.Usage!.SessionPercent, c.State.Usage.WeeklyPercent, c.State.Stale)));
-        var highlight = Accounts.Count > 1;
-        foreach (var c in Accounts) c.SetRecommended(highlight && c.Id == RecommendedId);
+        // With several accounts the recommended one gets the chip; the accent highlight is also used for a
+        // single account (so the accent effects do not depend on having more than one account).
+        var several = Accounts.Count > 1;
+        foreach (var c in Accounts)
+        {
+            var isBest = c.Id == RecommendedId;
+            c.SetRecommended(isBest && (several || AccentEffects), several && isBest);
+        }
     }
 
     /// <summary>Account whose numbers go in the tray icon: recommended, else first with data.</summary>

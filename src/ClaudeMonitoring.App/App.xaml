@@ -49,7 +49,14 @@
             <SolidColorBrush x:Key="TrackBrush" Color="#1CFFFFFF" />
             <SolidColorBrush x:Key="GridLineBrush" Color="#10FFFFFF" />
             <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
-            <SolidColorBrush x:Key="AccentSoftBrush" Color="#26D97757" />
+            <SolidColorBrush x:Key="AccentSoftBrush" Color="#2ED97757" />
+            <SolidColorBrush x:Key="AccentTextBrush" Color="#FFEFA184" />
+            <!-- soft accent light in the top-left corner of the widget ("efeitos de destaque") -->
+            <RadialGradientBrush x:Key="AccentGlowBrush" Center="0.08,0" GradientOrigin="0.08,0" RadiusX="0.95" RadiusY="0.42">
+                <GradientStop Offset="0" Color="#3AD97757" />
+                <GradientStop Offset="0.45" Color="#12D97757" />
+                <GradientStop Offset="1" Color="#00D97757" />
+            </RadialGradientBrush>
             <SolidColorBrush x:Key="WarningSoftBrush" Color="#26F0A040" />
 
             <LinearGradientBrush x:Key="CardStrokeBrush" StartPoint="0,0" EndPoint="0,1">
