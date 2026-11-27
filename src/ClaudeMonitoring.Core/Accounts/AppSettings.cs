@@ -47,6 +47,7 @@ public sealed class AppSettings
     public string DrawerTab { get; set; } = "hours";
     public bool NotificationsEnabled { get; set; } = true;
     public bool WindowVisible { get; set; } = true;
+    public AppearanceSettings Appearance { get; set; } = new();
 
     public const double MinZoom = 0.8;
     public const double MaxZoom = 2.5;
@@ -62,6 +63,8 @@ public sealed class AppSettings
     public void Normalize()
     {
         Zoom = Math.Clamp(double.IsFinite(Zoom) ? Zoom : 1, MinZoom, MaxZoom);
+        Appearance ??= new AppearanceSettings();
+        Appearance.Normalize();
         if (Accounts.Count == 0)
         {
             Accounts.AddRange(CreateDefault().Accounts);

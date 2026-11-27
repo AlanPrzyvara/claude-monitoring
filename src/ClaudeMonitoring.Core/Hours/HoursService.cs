@@ -50,6 +50,46 @@ public sealed class HoursService : IAsyncDisposable
 
     public Database Database => _db;
 
+    /// <summary>Colour of every known project (defaults + user overrides), "#RRGGBB".</summary>
+    public Dictionary<string, string> ProjectColorMap(IEnumerable<string> extraProjects)
+    {
+        try
+        {
+            return ProjectColors.Assign(_db.KnownProjectNames().Concat(extraProjects), _db.LoadProjectColors());
+        }
+        catch (Exception ex)
+        {
+            Log.Error("project colours failed", ex);
+            return ProjectColors.Assign(extraProjects);
+        }
+    }
+
+    /// <summary>Overrides the colour of a project; null restores the default.</summary>
+    public void SetProjectColor(string project, string? color)
+    {
+        try
+        {
+            if (color is null || HexColor.Normalize(color) is not { } hex) _db.DeleteProjectColor(project);
+            else _db.SetProjectColor(project, hex);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("project colour save failed", ex);
+        }
+    }
+
+    public bool HasCustomProjectColor(string project)
+    {
+        try
+        {
+            return _db.LoadProjectColors().ContainsKey(project);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public void Start()
     {
         _scanLoop ??= Task.Run(() => LoopAsync(TranscriptScanInterval, ScanTranscriptsAsync, _cts.Token));

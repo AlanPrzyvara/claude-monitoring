@@ -8,7 +8,7 @@ namespace ClaudeMonitoring.Core.Storage;
 /// </summary>
 public sealed partial class Database : IDisposable
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     private readonly SqliteConnection _conn;
     private readonly object _gate = new();
@@ -50,9 +50,10 @@ public sealed partial class Database : IDisposable
         if (version >= SchemaVersion) return;
 
         using var tx = _conn.BeginTransaction();
-        if (version < 1)
+        foreach (var (target, statements) in new[] { (1, V1), (2, V2) })
         {
-            foreach (var sql in V1)
+            if (version >= target) continue;
+            foreach (var sql in statements)
             {
                 using var cmd = _conn.CreateCommand();
                 cmd.Transaction = tx;
@@ -115,6 +116,12 @@ public sealed partial class Database : IDisposable
         "CREATE TABLE IF NOT EXISTS notes_live(id INTEGER PRIMARY KEY CHECK (id = 1), lines TEXT NOT NULL, day TEXT NOT NULL, edited INTEGER NOT NULL)",
         "CREATE TABLE IF NOT EXISTS notes_snapshots(day TEXT PRIMARY KEY, lines TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT)",
+    ];
+
+    /// <summary>v2: per-project colour overrides.</summary>
+    private static readonly string[] V2 =
+    [
+        "CREATE TABLE IF NOT EXISTS project_colors(project TEXT PRIMARY KEY COLLATE NOCASE, color TEXT NOT NULL)",
     ];
 
     // ---------- helpers ----------
