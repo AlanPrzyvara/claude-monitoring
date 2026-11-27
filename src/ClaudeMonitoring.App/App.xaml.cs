@@ -1,14 +1,188 @@
+using ClaudeMonitoring.App.Services;
+using ClaudeMonitoring.App.ViewModels;
+using ClaudeMonitoring.Core;
+using ClaudeMonitoring.Core.Accounts;
+using ClaudeMonitoring.Core.Auth;
+using ClaudeMonitoring.Core.Usage;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace ClaudeMonitoring.App;
 
 public partial class App : Application
 {
-    private Window? _window;
-    public App() { InitializeComponent(); }
+    private DispatcherQueue? _dispatcher;
+    private SettingsStore? _settingsStore;
+    private UsageClient? _usageClient;
+    private OAuthClient? _oauth;
+    private UsageService? _usage;
+    private TrayService? _tray;
+    private MainWindow? _window;
+    private bool _exiting;
+
+    public App()
+    {
+        InitializeComponent();
+        UnhandledException += (_, e) =>
+        {
+            Log.Error("unhandled UI exception", e.Exception);
+            e.Handled = true;
+        };
+    }
+
+    public static new App? Current => Application.Current as App;
+
+    public AppSettings Settings { get; private set; } = AppSettings.CreateDefault();
+    public TokenStore Tokens { get; } = new();
+    public OAuthClient OAuth => _oauth!;
+    public UsageClient UsageClient => _usageClient!;
+    public MainViewModel ViewModel { get; } = new();
+    public DispatcherQueue Dispatcher => _dispatcher!;
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
-        _window = new MainWindow();
-        _window.Activate();
+        _dispatcher = DispatcherQueue.GetForCurrentThread();
+        AppPaths.EnsureDataDir();
+        _settingsStore = new SettingsStore();
+        Settings = _settingsStore.Load();
+        AutoStart.RefreshPathIfEnabled();
+
+        _usageClient = new UsageClient();
+        _oauth = new OAuthClient();
+        var browserTokens = new BrowserTokenProvider(Tokens, _oauth);
+        _usage = new UsageService(() => Settings.Accounts.ToList(), _usageClient, browserTokens);
+        _usage.StateChanged += (id, state) => _dispatcher.TryEnqueue(() => OnAccountState(id, state));
+
+        ViewModel.SyncAccounts(Settings.Accounts, id => _usage.GetState(id));
+
+        _window = new MainWindow(ViewModel, Settings, SaveSettings, OnRefreshRequested);
+        _window.ShownChanged += visible => _tray?.SetWindowVisible(visible);
+
+        _tray = new TrayService(new TrayActions
+        {
+            ToggleWindow = () => _window.ToggleWindow(),
+            RefreshNow = () => _ = _usage.RefreshAllAsync(ignoreBackoff: true),
+            ResetSize = () =>
+            {
+                _window.ResetZoom();
+                if (!_window.IsShown) _window.ShowWindow();
+            },
+            OpenAccounts = OpenAccountsWindow,
+            ToggleHours = ToggleHoursTracking,
+            TestNotification = SendTestNotification,
+            Exit = ExitApp,
+        });
+
+        OnServicesStarting();
+
+        if (Settings.WindowVisible) _window.ShowWindow(activate: true);
+        _tray.SetWindowVisible(_window.IsShown);
+        UpdateTray();
+
+        _usage.Start();
+    }
+
+    /// <summary>Extension point for optional services (hours, notifications, notes).</summary>
+    partial void OnServicesStartingCore();
+
+    private void OnServicesStarting() => OnServicesStartingCore();
+
+    public void SaveSettings() => _settingsStore?.Save(Settings);
+
+    /// <summary>Called when a second instance is launched: bring the window up.</summary>
+    public void OnRedirectedActivation() => _dispatcher?.TryEnqueue(() => _window?.ShowWindow());
+
+    public void BringToFront() => _window?.ShowWindow();
+
+    private void OnRefreshRequested(string? accountId) => _ = _usage?.RefreshAllAsync(ignoreBackoff: true);
+
+    public void RefreshNow() => _ = _usage?.RefreshAllAsync(ignoreBackoff: true);
+
+    /// <summary>Re-applies the account list after the accounts window changed it.</summary>
+    public void AccountsChanged()
+    {
+        SaveSettings();
+        _usage?.Prune(Settings.Accounts.Select(a => a.Id));
+        ViewModel.SyncAccounts(Settings.Accounts, id => _usage!.GetState(id));
+        UpdateTray();
+        OnAccountsChangedCore();
+        RefreshNow();
+    }
+
+    partial void OnAccountsChangedCore();
+
+    private void OnAccountState(string id, AccountState state)
+    {
+        ViewModel.ApplyState(id, state);
+        UpdateTray();
+    }
+
+    private void UpdateTray()
+    {
+        if (_tray is null) return;
+        var acc = ViewModel.TrayAccount;
+        if (acc is null || !acc.State.HasUsage)
+        {
+            var status = ViewModel.Accounts.FirstOrDefault()?.StatusText ?? "";
+            _tray.Update(null, null, false, string.IsNullOrEmpty(status) ? "Claude Monitoring" : $"Claude Monitoring — {status}");
+            return;
+        }
+        var u = acc.State.Usage!;
+        var prefix = ViewModel.Accounts.Count > 1 ? acc.Label + ": " : "";
+        var stale = acc.State.Stale ? " (sem conexão)" : "";
+        _tray.Update(u.SessionPercent, u.WeeklyPercent, acc.State.Stale, $"{prefix}Sessão {u.SessionPercent}% · Semana {u.WeeklyPercent}%{stale}");
+    }
+
+    private void OpenAccountsWindow() => OpenAccountsWindowCore();
+
+    partial void OpenAccountsWindowCore();
+
+    private void ToggleHoursTracking() => ToggleHoursTrackingCore();
+
+    partial void ToggleHoursTrackingCore();
+
+    private void SendTestNotification() => SendTestNotificationCore();
+
+    partial void SendTestNotificationCore();
+
+    public void ExitApp()
+    {
+        if (_exiting) return;
+        _exiting = true;
+        OnExitingCore();
+        try
+        {
+            _usage?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
+        }
+        catch (Exception ex)
+        {
+            Log.Error("usage dispose", ex);
+        }
+        _usageClient?.Dispose();
+        _oauth?.Dispose();
+        _tray?.Dispose();
+        _window?.CloseForExit();
+        Exit();
+    }
+
+    partial void OnExitingCore();
+
+    /// <summary>Shows a simple message dialog on the main window.</summary>
+    public async Task<bool> ConfirmAsync(XamlRoot? root, string title, string message, string primary, string? close = "Cancelar")
+    {
+        root ??= _window?.Content.XamlRoot;
+        if (root is null) return false;
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = new ScrollViewer { Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, MaxHeight = 360 },
+            PrimaryButtonText = primary,
+            CloseButtonText = close,
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = root,
+            RequestedTheme = ElementTheme.Dark,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 }

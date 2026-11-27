@@ -5,7 +5,7 @@ public static class AppPaths
 {
     public const string AppName = "Claude Monitoring";
 
-    public static string DataDir { get; set; } = Path.Combine(
+    public static string DataDir { get; set; } = Environment.GetEnvironmentVariable("CLAUDE_MONITORING_DATA_DIR") is { Length: > 0 } overrideDir ? overrideDir : Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeMonitoring");
 
     public static string DatabasePath => Path.Combine(DataDir, "usage.sqlite");
