@@ -9,21 +9,19 @@ namespace ClaudeMonitoring.Core.Hours;
 /// </summary>
 public static class ProjectColors
 {
-    /// <summary>12 hues spread around the wheel, bright enough for the dark theme.</summary>
+    /// <summary>10 clearly different hues, bright enough for the dark theme (no two neighbours look alike).</summary>
     public static readonly string[] Palette =
     [
-        "#6FA8FF", // blue
-        "#FF7A93", // rose
-        "#5FD39A", // green
+        "#5B9CFF", // blue
+        "#FF6B81", // red
+        "#4CCB8A", // green
         "#F2C14E", // yellow
         "#A98BFF", // violet
-        "#4FD1C5", // teal
-        "#FF9E5E", // orange
-        "#FF85C8", // pink
-        "#A6DA6A", // lime
-        "#6CC4FF", // sky
-        "#D38BF5", // purple
-        "#C9B58A", // sand
+        "#3FC9D9", // cyan
+        "#FF9447", // orange
+        "#F27AD8", // magenta
+        "#B5DB5A", // lime
+        "#CFB88A", // sand
     ];
 
     public static Dictionary<string, string> Assign(IEnumerable<string> projects, IReadOnlyDictionary<string, string>? overrides = null)
