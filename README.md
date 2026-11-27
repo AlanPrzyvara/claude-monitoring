@@ -1,4 +1,8 @@
-# Claude Monitoring
+<p align="center">
+  <img src="docs/icon.png" alt="Ícone do Claude Monitoring" width="128" height="128">
+</p>
+
+<h1 align="center">Claude Monitoring</h1>
 
 Monitor de uso do Claude para Windows: uma janelinha flutuante (e um ícone na bandeja) com quanto da
 **sessão de 5 horas** e do **limite semanal** você já gastou em cada conta, mais um registro de **horas
