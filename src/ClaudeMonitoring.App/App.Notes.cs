@@ -10,11 +10,15 @@ public partial class App
 {
     private NotesView? _notesView;
 
+    /// <summary>Shared notes store (checklist, quick note, spreadsheet).</summary>
+    public NotesStore? NotesStore { get; private set; }
+
     private partial UIElement? CreateNotesView(Database db)
     {
         try
         {
-            _notesView = new NotesView(new NotesStore(db));
+            NotesStore = new NotesStore(db);
+            _notesView = new NotesView(NotesStore);
             return _notesView;
         }
         catch (Exception ex)

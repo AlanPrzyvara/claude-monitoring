@@ -156,3 +156,43 @@ public class AppearanceSettingsTests
     [InlineData("", null)]
     public void HexColorNormalizes(string input, string? expected) => Assert.Equal(expected, HexColor.Normalize(input));
 }
+
+public class ShortcutTests
+{
+    [Fact]
+    public void DefaultQuickNoteIsWinJ()
+    {
+        var s = Shortcuts.Normalize(null);
+        var q = s.Single(x => x.Id == ShortcutBinding.QuickNote);
+        Assert.Equal("Win + J", Shortcuts.Format(q.Modifiers, q.Key));
+        Assert.True(q.Enabled);
+        Assert.False(s.Single(x => x.Id == ShortcutBinding.ToggleWindow).IsSet);
+    }
+
+    [Theory]
+    [InlineData(HotkeyModifiers.None, 0x4A, false)]
+    [InlineData(HotkeyModifiers.Shift, 0x4A, false)]
+    [InlineData(HotkeyModifiers.Ctrl, 0x11, false)]
+    [InlineData(HotkeyModifiers.Ctrl | HotkeyModifiers.Shift, 0x4B, true)]
+    [InlineData(HotkeyModifiers.Alt, 0x70, true)]
+    public void ValidatesCombinations(HotkeyModifiers mods, int key, bool valid) =>
+        Assert.Equal(valid, Shortcuts.Validate(mods, key) is null);
+
+    [Fact]
+    public void FormatsInWindowsOrder() =>
+        Assert.Equal("Win + Ctrl + Alt + Shift + F5", Shortcuts.Format(HotkeyModifiers.Shift | HotkeyModifiers.Alt | HotkeyModifiers.Ctrl | HotkeyModifiers.Win, 0x74));
+
+    [Fact]
+    public void NormalizeRepairsInvalidAndKeepsCustom()
+    {
+        var s = Shortcuts.Normalize([
+            new ShortcutBinding { Id = ShortcutBinding.QuickNote, Modifiers = HotkeyModifiers.None, Key = 0x4A },
+            new ShortcutBinding { Id = ShortcutBinding.ToggleWindow, Modifiers = HotkeyModifiers.Ctrl | HotkeyModifiers.Alt, Key = 0x4D, Enabled = false },
+            new ShortcutBinding { Id = "unknown", Key = 1 },
+        ]);
+        Assert.Equal(2, s.Count);
+        Assert.Equal(HotkeyModifiers.Win, s[0].Modifiers);
+        Assert.Equal("Ctrl + Alt + M", Shortcuts.Format(s[1].Modifiers, s[1].Key));
+        Assert.False(s[1].Enabled);
+    }
+}

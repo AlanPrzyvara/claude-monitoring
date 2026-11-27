@@ -48,6 +48,10 @@ public sealed class AppSettings
     public bool NotificationsEnabled { get; set; } = true;
     public bool WindowVisible { get; set; } = true;
     public AppearanceSettings Appearance { get; set; } = new();
+    public List<ShortcutBinding> Shortcuts { get; set; } = [];
+
+    /// <summary>Dashboard window bounds (physical pixels), null = default.</summary>
+    public int[]? DashboardBounds { get; set; }
 
     public const double MinZoom = 0.8;
     public const double MaxZoom = 2.5;
@@ -65,6 +69,7 @@ public sealed class AppSettings
         Zoom = Math.Clamp(double.IsFinite(Zoom) ? Zoom : 1, MinZoom, MaxZoom);
         Appearance ??= new AppearanceSettings();
         Appearance.Normalize();
+        Shortcuts = ClaudeMonitoring.Core.Accounts.Shortcuts.Normalize(Shortcuts);
         if (Accounts.Count == 0)
         {
             Accounts.AddRange(CreateDefault().Accounts);

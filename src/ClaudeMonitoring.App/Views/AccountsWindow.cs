@@ -34,6 +34,7 @@ public sealed partial class AccountsWindow : Window
     private readonly Border _sectionHost = new();
     private readonly UIElement _accountsPage;
     private readonly UIElement _appearancePage;
+    private readonly UIElement _shortcutsPage;
     private readonly List<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton> _sections;
     private readonly ScrollViewer _scroller;
 
@@ -56,15 +57,16 @@ public sealed partial class AccountsWindow : Window
         AppWindow.Resize(new SizeInt32((int)(640 * scale), (int)(800 * scale)));
         _accountsPage = BuildLayout();
         _appearancePage = new AppearancePage(app);
+        _shortcutsPage = new ShortcutsPage(app);
 
         var page = new StackPanel { Spacing = 14 };
         var title = Theme.Text("Configurações", "DisplayTextStyle");
         title.FontSize = 24;
         page.Children.Add(title);
-        var (track, items) = Theme.Segmented(["Aparência", "Contas"], 0, i => ShowSection(i == 0 ? "appearance" : "accounts"));
+        var (track, items) = Theme.Segmented(["Aparência", "Contas", "Atalhos"], 0, i => ShowSection(i switch { 1 => "accounts", 2 => "shortcuts", _ => "appearance" }));
         _sections = items;
         track.HorizontalAlignment = HorizontalAlignment.Left;
-        track.Width = 280;
+        track.Width = 380;
         page.Children.Add(track);
         page.Children.Add(_sectionHost);
         _sectionHost.Child = _appearancePage;
@@ -84,12 +86,12 @@ public sealed partial class AccountsWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 
-    /// <summary>Shows "appearance" or "accounts".</summary>
+    /// <summary>Shows "appearance", "accounts" or "shortcuts".</summary>
     public void ShowSection(string section)
     {
-        var accounts = section == "accounts";
-        Theme.Select(_sections, accounts ? 1 : 0);
-        _sectionHost.Child = accounts ? _accountsPage : _appearancePage;
+        var index = section switch { "accounts" => 1, "shortcuts" => 2, _ => 0 };
+        Theme.Select(_sections, index);
+        _sectionHost.Child = index switch { 1 => _accountsPage, 2 => _shortcutsPage, _ => _appearancePage };
         _scroller.ChangeView(null, 0, null, true);
     }
 

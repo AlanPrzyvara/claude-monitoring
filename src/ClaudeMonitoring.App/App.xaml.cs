@@ -77,6 +77,7 @@ public partial class App : Application
         });
 
         OnServicesStarting();
+        StartShortcuts();
 
         if (Settings.WindowVisible) _window.ShowWindow(activate: true);
         _tray.SetWindowVisible(_window.IsShown);
@@ -180,6 +181,7 @@ public partial class App : Application
         }
         _usageClient?.Dispose();
         _oauth?.Dispose();
+        StopShortcuts();
         _tray?.Dispose();
         _window?.CloseForExit();
         Exit();

@@ -124,6 +124,8 @@ public sealed partial class MainWindow : Window
 
     public MainViewModel ViewModel { get; }
 
+    public IntPtr Hwnd => _hwnd;
+
     public event Action<bool>? ShownChanged;
 
     public bool IsShown => AppWindow.IsVisible;
