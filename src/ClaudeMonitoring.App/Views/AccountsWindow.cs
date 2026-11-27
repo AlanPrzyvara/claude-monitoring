@@ -15,18 +15,15 @@ namespace ClaudeMonitoring.App.Views;
 /// <summary>"Contas e login…": manage accounts, Claude Code config dirs and the optional browser login.</summary>
 public sealed partial class AccountsWindow : Window
 {
-    private static readonly SolidColorBrush Grey = new(Color.FromArgb(255, 154, 154, 163));
-    private static readonly SolidColorBrush Warn = new(Color.FromArgb(255, 224, 160, 96));
-    private static readonly SolidColorBrush CardBg = new(Color.FromArgb(255, 38, 38, 46));
-
     private readonly App _app;
     private readonly StackPanel _list = new() { Spacing = 8 };
-    private readonly TextBlock _status = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Warn };
-    private readonly TextBox _newCcLabel = new() { PlaceholderText = "Nome (ex.: Pessoal)", Width = 170 };
-    private readonly TextBox _newCcDir = new() { PlaceholderText = AppPaths.DefaultClaudeConfigDir, Width = 260 };
-    private readonly TextBox _newBrowserLabel = new() { PlaceholderText = "Nome (ex.: Trabalho)", Width = 170 };
-    private readonly TextBox _pasteCode = new() { PlaceholderText = "cole aqui o código (código#estado)", Width = 300 };
-    private readonly StackPanel _manualPanel = new() { Orientation = Orientation.Horizontal, Spacing = 8, Visibility = Visibility.Collapsed };
+    private readonly TextBlock _status = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+    private readonly Border _statusBar;
+    private readonly TextBox _newCcLabel = Field("Nome (ex.: Pessoal)");
+    private readonly TextBox _newCcDir = Field(AppPaths.DefaultClaudeConfigDir);
+    private readonly TextBox _newBrowserLabel = Field("Nome (ex.: Trabalho)");
+    private readonly TextBox _pasteCode = Field("cole aqui o código (código#estado)");
+    private readonly Grid _manualPanel = new() { ColumnSpacing = 8, Visibility = Visibility.Collapsed };
     private CancellationTokenSource? _loginCts;
     private AuthorizationRequest? _manualRequest;
     private string? _manualLabel;
@@ -35,59 +32,126 @@ public sealed partial class AccountsWindow : Window
     public AccountsWindow(App app)
     {
         _app = app;
-        Title = "Claude Monitoring — Contas e login";
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "app.ico"));
-        AppWindow.Resize(new SizeInt32(640, 760));
-        var root = new Grid { Background = new SolidColorBrush(Color.FromArgb(255, 31, 31, 36)), RequestedTheme = ElementTheme.Dark };
-        root.Children.Add(new ScrollViewer { Content = BuildLayout(), Padding = new Thickness(20) });
+        _status.Foreground = Theme.Warning;
+        _statusBar = new Border
+        {
+            Background = Theme.WarningSoft,
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 8, 12, 9),
+            Child = _status,
+            Visibility = Visibility.Collapsed,
+        };
+        _status.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) =>
+            _statusBar.Visibility = string.IsNullOrEmpty(_status.Text) ? Visibility.Collapsed : Visibility.Visible);
+        var root = WindowChrome.Apply(this, "Claude Monitoring — Contas e login");
+        var scale = (WinRT.Interop.WindowNative.GetWindowHandle(this) is var h && GetDpiForWindow(h) is var dpi and > 0) ? dpi / 96.0 : 1.0;
+        AppWindow.Resize(new SizeInt32((int)(640 * scale), (int)(780 * scale)));
+        var scroller = new ScrollViewer { Content = BuildLayout(), Padding = new Thickness(28, 6, 28, 24) };
+        Grid.SetRow(scroller, 1);
+        root.Children.Add(scroller);
         Content = root;
         Closed += (_, _) => _loginCts?.Cancel();
         Rebuild();
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+    private static TextBox Field(string placeholder) => new()
+    {
+        PlaceholderText = placeholder,
+        Style = Theme.Style("FieldTextBoxStyle"),
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+    };
+
+    private static Grid Row(params (UIElement Element, GridLength Width)[] cells)
+    {
+        var g = new Grid { ColumnSpacing = 8 };
+        for (var i = 0; i < cells.Length; i++)
+        {
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = cells[i].Width });
+            Grid.SetColumn((FrameworkElement)cells[i].Element, i);
+            g.Children.Add(cells[i].Element);
+        }
+        return g;
+    }
+
+    private static readonly GridLength Star = new(1, GridUnitType.Star);
+
     private StackPanel BuildLayout()
     {
-        var p = new StackPanel { Spacing = 14 };
+        var p = new StackPanel { Spacing = 12 };
+        var title = Theme.Text("Contas e login", "DisplayTextStyle");
+        title.FontSize = 24;
+        p.Children.Add(title);
+        p.Children.Add(Note("Cada conta mostra um cartão no monitor. A conta com mais folga é marcada como recomendada."));
+
         p.Children.Add(Header("Contas"));
         p.Children.Add(_list);
-        p.Children.Add(_status);
+        p.Children.Add(_statusBar);
 
-        p.Children.Add(Header("Adicionar conta do Claude Code (recomendado)"));
-        p.Children.Add(Note("Usa o login que o Claude Code já salvou em <pasta>\\.credentials.json. O app só lê esse arquivo e nunca renova o token. " +
-                            "Para uma segunda conta, use outra pasta (variável CLAUDE_CONFIG_DIR do Claude Code)."));
-        var ccRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        ccRow.Children.Add(_newCcLabel);
-        ccRow.Children.Add(_newCcDir);
-        var addCc = new Button { Content = "Adicionar" };
+        p.Children.Add(Header("Adicionar conta do Claude Code"));
+        var cc = new StackPanel { Spacing = 10 };
+        var ccTitle = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        ccTitle.Children.Add(Theme.Text("Login do Claude Code", "BodyStrongTextStyle"));
+        ccTitle.Children.Add(Theme.Chip("recomendado", Theme.AccentSoft, Theme.Get<Brush>("TextPrimaryBrush")));
+        cc.Children.Add(ccTitle);
+        cc.Children.Add(Note("Usa o login que o Claude Code já salvou em <pasta>\\.credentials.json. O app só lê esse arquivo e nunca renova o token. " +
+                             "Para uma segunda conta, use outra pasta (variável CLAUDE_CONFIG_DIR do Claude Code)."));
+        var addCc = new Button { Content = "Adicionar", Style = Theme.Style("PrimaryButtonStyle") };
         addCc.Click += (_, _) => AddClaudeCodeAccount();
-        ccRow.Children.Add(addCc);
-        p.Children.Add(ccRow);
+        cc.Children.Add(Row((_newCcLabel, new GridLength(150)), (_newCcDir, Star), (addCc, GridLength.Auto)));
+        p.Children.Add(Theme.Card(cc, new Thickness(16, 14, 16, 16)));
 
         p.Children.Add(Header("Entrar pelo navegador (opcional)"));
-        p.Children.Add(Note("⚠ Não oficial: usa o mesmo fluxo OAuth do Claude Code e pode parar de funcionar a qualquer momento. " +
-                            "Os tokens ficam criptografados (DPAPI) em %LOCALAPPDATA%\\ClaudeMonitoring\\tokens."));
-        var brRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        brRow.Children.Add(_newBrowserLabel);
-        var login = new Button { Content = "Entrar pelo navegador" };
+        var br = new StackPanel { Spacing = 10 };
+        var warn = new Grid { ColumnSpacing = 10 };
+        warn.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        warn.ColumnDefinitions.Add(new ColumnDefinition { Width = Star });
+        var warnIcon = Theme.Icon("\uE7BA", 14, Theme.Warning);
+        warnIcon.VerticalAlignment = VerticalAlignment.Top;
+        warnIcon.Margin = new Thickness(0, 1, 0, 0);
+        warn.Children.Add(warnIcon);
+        var warnText = Note("Não oficial: usa o mesmo fluxo OAuth do Claude Code e pode parar de funcionar a qualquer momento. " +
+                            "Os tokens ficam criptografados (DPAPI) em %LOCALAPPDATA%\\ClaudeMonitoring\\tokens.");
+        Grid.SetColumn(warnText, 1);
+        warn.Children.Add(warnText);
+        br.Children.Add(new Border { Background = Theme.WarningSoft, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 9, 12, 10), Child = warn });
+        var login = new Button { Content = "Entrar pelo navegador", Style = Theme.Style("PrimaryButtonStyle") };
         login.Click += async (_, _) => await BrowserLoginAsync(null, string.IsNullOrWhiteSpace(_newBrowserLabel.Text) ? "Navegador" : _newBrowserLabel.Text.Trim());
-        brRow.Children.Add(login);
-        var manual = new Button { Content = "Login manual…" };
+        var manual = new Button { Content = "Login manual…", Style = Theme.Style("SecondaryButtonStyle") };
         ToolTipService.SetToolTip(manual, "Se o retorno automático não funcionar: abre o navegador e você cola o código exibido.");
         manual.Click += (_, _) => StartManualLogin(string.IsNullOrWhiteSpace(_newBrowserLabel.Text) ? "Navegador" : _newBrowserLabel.Text.Trim());
-        brRow.Children.Add(manual);
-        p.Children.Add(brRow);
+        br.Children.Add(Row((_newBrowserLabel, Star), (login, GridLength.Auto), (manual, GridLength.Auto)));
 
-        _manualPanel.Children.Add(_pasteCode);
-        var confirm = new Button { Content = "Confirmar código" };
+        var confirm = new Button { Content = "Confirmar código", Style = Theme.Style("PrimaryButtonStyle") };
         confirm.Click += async (_, _) => await FinishManualLoginAsync();
+        _manualPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = Star });
+        _manualPanel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(confirm, 1);
+        _manualPanel.Children.Add(_pasteCode);
         _manualPanel.Children.Add(confirm);
-        p.Children.Add(_manualPanel);
+        br.Children.Add(_manualPanel);
+        p.Children.Add(Theme.Card(br, new Thickness(16, 14, 16, 16)));
         return p;
     }
 
-    private static TextBlock Header(string text) => new() { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 0) };
+    private static TextBlock Header(string text)
+    {
+        var t = Theme.Text(text, "BodyStrongTextStyle");
+        t.FontSize = 14;
+        t.Margin = new Thickness(2, 10, 0, 0);
+        return t;
+    }
 
-    private static TextBlock Note(string text) => new() { Text = text, FontSize = 12, Foreground = Grey, TextWrapping = TextWrapping.Wrap };
+    private static TextBlock Note(string text)
+    {
+        var t = Theme.Text(text, "CaptionTextStyle");
+        t.FontSize = 12;
+        t.LineHeight = 18;
+        t.TextWrapping = TextWrapping.Wrap;
+        return t;
+    }
 
     private void Rebuild()
     {
@@ -100,9 +164,9 @@ public sealed partial class AccountsWindow : Window
 
     private Border AccountRow(AccountConfig account)
     {
-        var panel = new StackPanel { Spacing = 6 };
-        var top = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var label = new TextBox { Text = account.Label, Width = 170 };
+        var panel = new StackPanel { Spacing = 10 };
+        var label = new TextBox { Text = account.Label, Style = Theme.Style("FieldTextBoxStyle"), FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Stretch };
+        ToolTipService.SetToolTip(label, "Nome exibido no cartão");
         label.LostFocus += (_, _) =>
         {
             var v = label.Text.Trim();
@@ -112,22 +176,36 @@ public sealed partial class AccountsWindow : Window
                 _app.AccountsChanged();
             }
         };
-        top.Children.Add(label);
-        top.Children.Add(new TextBlock
+        var index = _app.Settings.Accounts.IndexOf(account);
+        var color = Theme.BrushFromHex(HoursView.Palette[Math.Max(0, index) % HoursView.Palette.Length]);
+        var avatar = new Border
         {
-            Text = account.IsBrowser ? "login pelo navegador" : "login do Claude Code",
-            Foreground = Grey,
-            FontSize = 12,
+            Width = 32,
+            Height = 32,
+            CornerRadius = new CornerRadius(16),
+            Background = color,
             VerticalAlignment = VerticalAlignment.Center,
-        });
-        panel.Children.Add(top);
+            Child = new TextBlock
+            {
+                Text = account.Label.Length > 0 ? account.Label[..1].ToUpperInvariant() : "?",
+                FontWeight = FontWeights.Bold,
+                FontSize = 14,
+                Foreground = new SolidColorBrush(Color.FromArgb(255, 20, 20, 24)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        var kind = Theme.Chip(account.IsBrowser ? "navegador" : "Claude Code", Theme.Get<Brush>("ControlFillBrush"), Theme.TextSecondary,
+            account.IsBrowser ? "\uE774" : "\uE756");
+        panel.Children.Add(Row((avatar, GridLength.Auto), (label, Star), (kind, GridLength.Auto)));
 
-        var dirRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var dir = new TextBox
         {
             Text = account.ConfigDir ?? "",
             PlaceholderText = account.IsBrowser ? "pasta do Claude Code para horas (opcional)" : AppPaths.DefaultClaudeConfigDir,
-            Width = 360,
+            Style = Theme.Style("FieldTextBoxStyle"),
+            FontSize = 12,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         ToolTipService.SetToolTip(dir, account.IsBrowser
             ? "Opcional: pasta de configuração do Claude Code cujas sessões contam horas para esta conta."
@@ -143,18 +221,25 @@ public sealed partial class AccountsWindow : Window
                 Rebuild();
             }
         };
-        dirRow.Children.Add(dir);
-        panel.Children.Add(dirRow);
+        var folderIcon = Theme.Icon("\uE8B7", 13, Theme.TextTertiary);
+        folderIcon.VerticalAlignment = VerticalAlignment.Center;
+        panel.Children.Add(Row((folderIcon, new GridLength(32)), (dir, Star)));
 
-        panel.Children.Add(new TextBlock { Text = StatusFor(account), FontSize = 12, Foreground = Grey, TextWrapping = TextWrapping.Wrap });
+        var (statusText, ok) = StatusFor(account);
+        var statusIcon = Theme.Icon(ok ? "\uE73E" : "\uE7BA", 12, ok ? Theme.Success : Theme.Warning);
+        statusIcon.VerticalAlignment = VerticalAlignment.Top;
+        statusIcon.Margin = new Thickness(0, 2, 0, 0);
+        var statusLine = Note(statusText);
+        if (!ok) statusLine.Foreground = Theme.Warning;
+        var statusRow = Row((statusIcon, new GridLength(32)), (statusLine, Star));
 
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right };
         if (account.IsBrowser)
         {
-            var relogin = new Button { Content = "Entrar novamente" };
+            var relogin = new Button { Content = "Entrar novamente", Style = Theme.Style("SecondaryButtonStyle") };
             relogin.Click += async (_, _) => await BrowserLoginAsync(account.Id, account.Label);
             buttons.Children.Add(relogin);
-            var logout = new Button { Content = "Sair" };
+            var logout = new Button { Content = "Sair", Style = Theme.Style("SecondaryButtonStyle") };
             logout.Click += (_, _) =>
             {
                 if (account.TokenId is not null) _app.Tokens.Delete(account.TokenId);
@@ -163,7 +248,20 @@ public sealed partial class AccountsWindow : Window
             };
             buttons.Children.Add(logout);
         }
-        var remove = new Button { Content = "Remover", IsEnabled = _app.Settings.Accounts.Count > 1 };
+        var removeContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        removeContent.Children.Add(Theme.Icon("\uE74D", 12));
+        removeContent.Children.Add(new TextBlock { Text = "Remover" });
+        var remove = new Button
+        {
+            Content = removeContent,
+            Style = Theme.Style("SubtleButtonStyle"),
+            Foreground = Theme.Error,
+            Padding = new Thickness(10, 6, 12, 6),
+            FontSize = 13,
+            IsEnabled = _app.Settings.Accounts.Count > 1,
+        };
+        ToolTipService.SetToolTip(remove, _app.Settings.Accounts.Count > 1 ? "Remover esta conta do monitor" : "É preciso manter ao menos uma conta");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(remove, "Remover");
         remove.Click += async (_, _) =>
         {
             if (!await _app.ConfirmAsync(Content.XamlRoot, "Remover conta", $"Remover \"{account.Label}\" do monitor? O histórico de horas é mantido.", "Remover")) return;
@@ -173,28 +271,30 @@ public sealed partial class AccountsWindow : Window
             Rebuild();
         };
         buttons.Children.Add(remove);
-        panel.Children.Add(buttons);
+        var footer = Row((statusRow, Star), (buttons, GridLength.Auto));
+        footer.Margin = new Thickness(0, 2, 0, 0);
+        panel.Children.Add(footer);
 
-        return new Border { Background = CardBg, CornerRadius = new CornerRadius(8), Padding = new Thickness(12), Child = panel };
+        return Theme.Card(panel, new Thickness(16, 14, 16, 14));
     }
 
-    private string StatusFor(AccountConfig account)
+    private (string Text, bool Ok) StatusFor(AccountConfig account)
     {
         if (account.IsBrowser)
         {
             var tokens = account.TokenId is null ? null : _app.Tokens.Load(account.TokenId);
-            if (tokens is null) return "Sem login — clique em \"Entrar novamente\".";
+            if (tokens is null) return ("Sem login — clique em \"Entrar novamente\".", false);
             var email = string.IsNullOrEmpty(account.Email) ? "" : $"{account.Email} · ";
-            return $"{email}token válido até {tokens.ExpiresAt.ToLocalTime():dd/MM HH:mm} (renovado automaticamente)";
+            return ($"{email}token válido até {tokens.ExpiresAt.ToLocalTime():dd/MM HH:mm} (renovado automaticamente)", true);
         }
         var dir = account.EffectiveConfigDir ?? AppPaths.DefaultClaudeConfigDir;
         var cred = ClaudeCodeCredentials.Read(dir, DateTimeOffset.UtcNow);
         return cred.Status switch
         {
-            CredentialStatus.Ok => $"Credencial encontrada em {dir}",
-            CredentialStatus.Expired => $"Credencial expirada em {dir} — abra o Claude Code nessa conta para renovar.",
-            CredentialStatus.Invalid => $"Arquivo de credencial inválido em {dir}.",
-            _ => $"Nenhuma credencial em {dir} — faça login no Claude Code.",
+            CredentialStatus.Ok => ($"Credencial encontrada em {dir}", true),
+            CredentialStatus.Expired => ($"Credencial expirada em {dir} — abra o Claude Code nessa conta para renovar.", false),
+            CredentialStatus.Invalid => ($"Arquivo de credencial inválido em {dir}.", false),
+            _ => ($"Nenhuma credencial em {dir} — faça login no Claude Code.", false),
         };
     }
 
