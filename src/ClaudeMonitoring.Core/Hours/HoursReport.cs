@@ -63,7 +63,7 @@ public sealed record ReportPeriod(PeriodKind Kind, DateTime Start, DateTime End)
             var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
             return Kind switch
             {
-                PeriodKind.Day => Start.ToString("ddd, dd/MM/yyyy", pt),
+                PeriodKind.Day => Start.ToString("ddd", pt).TrimEnd('.') + Start.ToString(", dd/MM/yyyy", pt),
                 PeriodKind.Week => $"{Start:dd/MM} – {End.AddDays(-1):dd/MM/yyyy}",
                 PeriodKind.Month => pt.TextInfo.ToTitleCase(Start.ToString("MMMM yyyy", pt)),
                 _ => $"{Start:dd/MM/yyyy} – {End.AddDays(-1):dd/MM/yyyy}",
