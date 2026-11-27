@@ -7,52 +7,125 @@
     xmlns:vm="using:ClaudeMonitoring.App.ViewModels"
     Title="Claude Monitoring">
 
-    <Grid x:Name="RootGrid" Background="#FF1F1F24" RequestedTheme="Dark">
-        <Viewbox x:Name="ZoomBox" Stretch="Fill" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-            <StackPanel x:Name="ContentPanel" MinWidth="300" Padding="12,8,12,12" Spacing="8">
+    <Grid x:Name="RootGrid" Background="Transparent" RequestedTheme="Dark">
+        <!-- Fixed-size Viewbox (content size x zoom): the window animates around it without distorting it. -->
+        <Viewbox x:Name="ZoomBox" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top">
+            <StackPanel x:Name="ContentPanel" Width="372" Padding="{StaticResource WindowPadding}" Spacing="10">
 
                 <!-- Header -->
-                <Grid x:Name="HeaderGrid" ColumnSpacing="6">
+                <Grid x:Name="HeaderGrid" ColumnSpacing="10" Margin="2,0,0,0">
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="Uso Claude" FontSize="11" Foreground="#FF9A9AA3" VerticalAlignment="Center" />
-                    <Button x:Name="DrawerToggle" Grid.Column="1" Click="OnDrawerToggleClick"
-                            Padding="6,1" MinHeight="0" FontSize="11" Background="Transparent" BorderThickness="0"
-                            Foreground="#FFB8B8C0" Content="▾ Horas · Notas" ToolTipService.ToolTip="Abrir horas e notas" />
-                    <Button x:Name="PinButton" Grid.Column="2" Click="OnPinClick"
-                            Padding="4,1" MinHeight="0" FontSize="11" Background="Transparent" BorderThickness="0"
-                            Content="📌" ToolTipService.ToolTip="Manter sempre visível" />
+                    <Border Width="24" Height="24" CornerRadius="7" Background="{StaticResource LogoBrush}" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xEDAD;" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="#FF3A1A0E" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="Uso Claude" Style="{StaticResource TitleTextStyle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Ellipse x:Name="StatusDot" Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,0,0" Fill="{StaticResource TextTertiaryBrush}" />
+                            <TextBlock x:Name="UpdatedText" Text="{x:Bind ViewModel.LastUpdatedText, Mode=OneWay}" Style="{StaticResource TertiaryCaptionTextStyle}" />
+                        </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                        <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}" Click="OnRefreshClick"
+                                ToolTipService.ToolTip="Atualizar agora" AutomationProperties.Name="Atualizar agora">
+                            <FontIcon x:Name="RefreshIcon" Glyph="&#xE72C;" FontSize="12" RenderTransformOrigin="0.5,0.5">
+                                <FontIcon.RenderTransform>
+                                    <RotateTransform x:Name="RefreshRotation" />
+                                </FontIcon.RenderTransform>
+                            </FontIcon>
+                        </Button>
+                        <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" Click="OnSettingsClick"
+                                ToolTipService.ToolTip="Contas e login" AutomationProperties.Name="Contas e login">
+                            <FontIcon Glyph="&#xE713;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="PinButton" Style="{StaticResource IconButtonStyle}" Click="OnPinClick" AutomationProperties.Name="Fixar no topo">
+                            <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontSize="13" />
+                        </Button>
+                        <Button x:Name="DrawerToggle" Style="{StaticResource IconButtonStyle}" Click="OnDrawerToggleClick"
+                                ToolTipService.ToolTip="Horas e notas" AutomationProperties.Name="Horas e notas">
+                            <FontIcon Glyph="&#xE70D;" FontSize="12" RenderTransformOrigin="0.5,0.5">
+                                <FontIcon.RenderTransform>
+                                    <RotateTransform x:Name="ChevronRotation" />
+                                </FontIcon.RenderTransform>
+                            </FontIcon>
+                        </Button>
+                    </StackPanel>
                 </Grid>
 
                 <!-- One card per account -->
-                <ItemsControl x:Name="CardsList" ItemsSource="{x:Bind ViewModel.Accounts}">
+                <ItemsControl x:Name="CardsList" ItemsSource="{x:Bind ViewModel.Accounts}" IsTabStop="False">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" />
+                            <StackPanel Spacing="8" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="vm:AccountCardViewModel">
-                            <Border Tag="{x:Bind Id}" Background="#FF26262E" CornerRadius="10" BorderThickness="1"
-                                    BorderBrush="{x:Bind BorderBrush, Mode=OneWay}" Padding="10,8,10,10" MinWidth="132">
-                                <StackPanel Spacing="6">
-                                    <TextBlock Text="{x:Bind Label, Mode=OneWay}" FontSize="12" FontWeight="SemiBold"
-                                               Foreground="#FFE6E6EA" TextTrimming="CharacterEllipsis" MaxWidth="220" />
-                                    <StackPanel Orientation="Horizontal" Spacing="12" Visibility="{x:Bind RingsVisibility, Mode=OneWay}">
-                                        <StackPanel Spacing="4">
-                                            <controls:UsageRing Percent="{x:Bind SessionPercent, Mode=OneWay}" Dimmed="{x:Bind IsStale, Mode=OneWay}" HorizontalAlignment="Center" />
-                                            <TextBlock Text="{x:Bind SessionCaption, Mode=OneWay}" FontSize="10" Foreground="#FF9A9AA3" HorizontalAlignment="Center" />
+                            <Border Tag="{x:Bind Id}" Style="{StaticResource CardBorderStyle}"
+                                    Background="{x:Bind CardBackground, Mode=OneWay}"
+                                    BorderBrush="{x:Bind BorderBrush, Mode=OneWay}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{x:Bind Label, Mode=OneWay}" Style="{StaticResource TitleTextStyle}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <Border Grid.Column="1" Style="{StaticResource ChipBorderStyle}" Background="{StaticResource AccentSoftBrush}"
+                                                Visibility="{x:Bind RecommendedVisibility, Mode=OneWay}"
+                                                ToolTipService.ToolTip="Conta com mais folga agora">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <FontIcon Glyph="&#xE735;" FontFamily="{StaticResource IconFont}" FontSize="9" Foreground="{StaticResource AccentBrush}" />
+                                                <TextBlock Text="recomendada" FontSize="10" FontWeight="SemiBold" Foreground="#FFEFA184" />
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Grid.Column="2" Style="{StaticResource ChipBorderStyle}" Background="{StaticResource WarningSoftBrush}"
+                                                Visibility="{x:Bind StaleVisibility, Mode=OneWay}"
+                                                ToolTipService.ToolTip="Mostrando os últimos números conhecidos">
+                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                <FontIcon Glyph="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="9" Foreground="{StaticResource WarningTextBrush}" />
+                                                <TextBlock Text="sem conexão" FontSize="10" FontWeight="SemiBold" Foreground="{StaticResource WarningTextBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <Grid ColumnSpacing="8" Visibility="{x:Bind RingsVisibility, Mode=OneWay}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" Spacing="10">
+                                            <controls:UsageRing Percent="{x:Bind SessionPercent, Mode=OneWay}" Dimmed="{x:Bind IsStale, Mode=OneWay}" />
+                                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Text="Sessão" Style="{StaticResource BodyStrongTextStyle}" />
+                                                <TextBlock Text="{x:Bind SessionReset, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}" />
+                                            </StackPanel>
                                         </StackPanel>
-                                        <StackPanel Spacing="4">
-                                            <controls:UsageRing Percent="{x:Bind WeeklyPercent, Mode=OneWay}" Dimmed="{x:Bind IsStale, Mode=OneWay}" HorizontalAlignment="Center" />
-                                            <TextBlock Text="{x:Bind WeeklyCaption, Mode=OneWay}" FontSize="10" Foreground="#FF9A9AA3" HorizontalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                                            <controls:UsageRing Percent="{x:Bind WeeklyPercent, Mode=OneWay}" Dimmed="{x:Bind IsStale, Mode=OneWay}" />
+                                            <StackPanel VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Text="Semana" Style="{StaticResource BodyStrongTextStyle}" />
+                                                <TextBlock Text="{x:Bind WeeklyReset, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}" />
+                                            </StackPanel>
                                         </StackPanel>
-                                    </StackPanel>
-                                    <TextBlock Text="{x:Bind StatusText, Mode=OneWay}" Visibility="{x:Bind StatusVisibility, Mode=OneWay}"
-                                               FontSize="10" Foreground="#FFE0A060" TextWrapping="Wrap" MaxWidth="200" />
+                                    </Grid>
+
+                                    <Grid ColumnSpacing="8" Visibility="{x:Bind StatusVisibility, Mode=OneWay}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Glyph="{x:Bind StatusGlyph, Mode=OneWay}" FontFamily="{StaticResource IconFont}" FontSize="12"
+                                                  Foreground="{x:Bind StatusBrush, Mode=OneWay}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind StatusText, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}"
+                                                   Foreground="{x:Bind StatusBrush, Mode=OneWay}" TextWrapping="Wrap" />
+                                    </Grid>
                                 </StackPanel>
                             </Border>
                         </DataTemplate>
@@ -60,13 +133,9 @@
                 </ItemsControl>
 
                 <!-- Drawer: Horas · Notas -->
-                <StackPanel x:Name="DrawerHost" Visibility="Collapsed" Spacing="6">
-                    <Rectangle Height="1" Fill="#22FFFFFF" />
-                    <StackPanel Orientation="Horizontal" Spacing="4">
-                        <ToggleButton x:Name="HoursTab" Content="Horas" FontSize="11" Padding="10,2" MinHeight="0" Click="OnHoursTabClick" />
-                        <ToggleButton x:Name="NotesTab" Content="Notas" FontSize="11" Padding="10,2" MinHeight="0" Click="OnNotesTabClick" />
-                    </StackPanel>
-                    <ContentControl x:Name="DrawerContent" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" />
+                <StackPanel x:Name="DrawerHost" Visibility="Collapsed" Spacing="10" Margin="0,2,0,0">
+                    <Border x:Name="TabsHost" />
+                    <ContentControl x:Name="DrawerContent" HorizontalContentAlignment="Stretch" HorizontalAlignment="Stretch" IsTabStop="False" />
                 </StackPanel>
             </StackPanel>
         </Viewbox>

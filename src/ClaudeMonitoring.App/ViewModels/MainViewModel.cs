@@ -11,6 +11,12 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty] public partial string? RecommendedId { get; set; }
 
+    /// <summary>"atualizado agora" / "atualizado há 3 min" (newest successful update of any account).</summary>
+    [ObservableProperty] public partial string LastUpdatedText { get; set; } = "carregando…";
+
+    /// <summary>Raised after any account state is applied.</summary>
+    public event Action? StateApplied;
+
     public void SyncAccounts(IReadOnlyList<AccountConfig> accounts, Func<string, AccountState> stateFor)
     {
         for (var i = Accounts.Count - 1; i >= 0; i--)
@@ -42,11 +48,28 @@ public sealed partial class MainViewModel : ObservableObject
         if (card is null) return;
         card.Apply(state);
         UpdateRecommendation();
+        UpdateLastUpdated();
+        StateApplied?.Invoke();
     }
 
     public void RefreshCaptions()
     {
         foreach (var c in Accounts) c.RefreshCaptions();
+        UpdateLastUpdated();
+    }
+
+    private void UpdateLastUpdated()
+    {
+        var latest = Accounts.Where(c => c.State.HasUsage && !c.State.Stale).Select(c => c.UpdatedAt).Max();
+        if (latest is null)
+        {
+            LastUpdatedText = Accounts.Any(c => c.State.Stale) ? "sem conexão" : Accounts.Any(c => c.State.Status == AccountStatus.Loading) ? "carregando…" : "";
+            return;
+        }
+        var ago = DateTimeOffset.UtcNow - latest.Value;
+        LastUpdatedText = ago.TotalSeconds < 60 ? "atualizado agora"
+            : ago.TotalMinutes < 60 ? $"atualizado há {(int)ago.TotalMinutes} min"
+            : $"atualizado há {(int)ago.TotalHours} h";
     }
 
     private void UpdateRecommendation()

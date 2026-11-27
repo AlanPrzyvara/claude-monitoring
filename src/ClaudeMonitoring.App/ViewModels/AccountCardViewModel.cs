@@ -1,22 +1,19 @@
 using ClaudeMonitoring.Core.Accounts;
 using ClaudeMonitoring.Core.Usage;
 using CommunityToolkit.Mvvm.ComponentModel;
-using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
-using Windows.UI;
 
 namespace ClaudeMonitoring.App.ViewModels;
 
 public sealed partial class AccountCardViewModel : ObservableObject
 {
-    private static readonly SolidColorBrush GreenBorder = new(Color.FromArgb(255, 77, 194, 122));
-    private static readonly SolidColorBrush NoBorder = new(Colors.Transparent);
-
     public AccountCardViewModel(AccountConfig account)
     {
         Account = account;
         Label = account.Label;
+        BorderBrush = Theme.CardStroke;
+        CardBackground = Theme.CardSheen;
     }
 
     public AccountConfig Account { get; private set; }
@@ -28,11 +25,20 @@ public sealed partial class AccountCardViewModel : ObservableObject
     [ObservableProperty] public partial int WeeklyPercent { get; set; }
     [ObservableProperty] public partial string SessionCaption { get; set; } = "sessão";
     [ObservableProperty] public partial string WeeklyCaption { get; set; } = "semana";
+    [ObservableProperty] public partial string SessionReset { get; set; } = "";
+    [ObservableProperty] public partial string WeeklyReset { get; set; } = "";
     [ObservableProperty] public partial bool IsStale { get; set; }
     [ObservableProperty] public partial string StatusText { get; set; } = "carregando…";
+    [ObservableProperty] public partial string StatusGlyph { get; set; } = "";
+    [ObservableProperty] public partial Brush StatusBrush { get; set; } = Theme.TextSecondary;
     [ObservableProperty] public partial Visibility RingsVisibility { get; set; } = Visibility.Collapsed;
     [ObservableProperty] public partial Visibility StatusVisibility { get; set; } = Visibility.Visible;
-    [ObservableProperty] public partial Brush BorderBrush { get; set; } = NoBorder;
+    [ObservableProperty] public partial Visibility StaleVisibility { get; set; } = Visibility.Collapsed;
+    [ObservableProperty] public partial Visibility RecommendedVisibility { get; set; } = Visibility.Collapsed;
+    [ObservableProperty] public partial Brush BorderBrush { get; set; }
+    [ObservableProperty] public partial Brush CardBackground { get; set; }
+
+    public DateTimeOffset? UpdatedAt => State.UpdatedAt;
 
     public void UpdateAccount(AccountConfig account)
     {
@@ -40,7 +46,12 @@ public sealed partial class AccountCardViewModel : ObservableObject
         Label = account.Label;
     }
 
-    public void SetRecommended(bool recommended) => BorderBrush = recommended ? GreenBorder : NoBorder;
+    public void SetRecommended(bool recommended)
+    {
+        BorderBrush = recommended ? Theme.RecommendedStroke : Theme.CardStroke;
+        CardBackground = recommended ? Theme.RecommendedFill : Theme.CardSheen;
+        RecommendedVisibility = recommended ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     public void Apply(AccountState state)
     {
@@ -59,20 +70,24 @@ public sealed partial class AccountCardViewModel : ObservableObject
             WeeklyPercent = s.Usage.WeeklyPercent;
             SessionCaption = UsageMath.SessionCaption(s.Usage.Session, now);
             WeeklyCaption = UsageMath.WeeklyCaption(s.Usage.Weekly);
+            SessionReset = s.Usage.Session?.ResetsAt is { } sr ? "renova " + UsageMath.Countdown(sr, now) : "sem janela ativa";
+            WeeklyReset = s.Usage.Weekly?.ResetsAt is { } wr ? "renova " + UsageMath.WeekdayTime(wr) : "sem janela ativa";
             IsStale = s.Stale;
             RingsVisibility = Visibility.Visible;
-            StatusText = s.Stale ? "sem conexão" : "";
-            StatusVisibility = s.Stale ? Visibility.Visible : Visibility.Collapsed;
+            StaleVisibility = s.Stale ? Visibility.Visible : Visibility.Collapsed;
+            StatusText = "";
+            StatusVisibility = Visibility.Collapsed;
             return;
         }
         RingsVisibility = Visibility.Collapsed;
         StatusVisibility = Visibility.Visible;
+        StaleVisibility = Visibility.Collapsed;
         IsStale = false;
-        StatusText = s.Status switch
+        (StatusText, StatusGlyph, StatusBrush) = s.Status switch
         {
-            AccountStatus.Loading => "carregando…",
-            AccountStatus.LoginExpired => "login expirado — " + (s.Message ?? UsageService.MsgOpenClaudeCode),
-            _ => "indisponível" + (string.IsNullOrEmpty(s.Message) ? "" : " — " + s.Message),
+            AccountStatus.Loading => ("carregando…", "", Theme.TextSecondary),
+            AccountStatus.LoginExpired => ("login expirado — " + (s.Message ?? UsageService.MsgOpenClaudeCode), "", Theme.Warning),
+            _ => ("indisponível" + (string.IsNullOrEmpty(s.Message) ? "" : " — " + s.Message), "", Theme.Warning),
         };
     }
 }

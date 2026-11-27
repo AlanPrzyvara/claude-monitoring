@@ -58,6 +58,7 @@ public partial class App : Application
 
         _window = new MainWindow(ViewModel, Settings, SaveSettings, OnRefreshRequested);
         _window.ShownChanged += visible => _tray?.SetWindowVisible(visible);
+        _window.OpenSettings = OpenAccountsWindow;
 
         _tray = new TrayService(new TrayActions
         {

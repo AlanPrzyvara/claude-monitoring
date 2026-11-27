@@ -1,3 +1,4 @@
+using ClaudeMonitoring.App.Controls;
 using ClaudeMonitoring.App.Interop;
 using ClaudeMonitoring.App.ViewModels;
 using ClaudeMonitoring.Core.Accounts;
@@ -8,7 +9,9 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Windows.Graphics;
 using Windows.System;
 using DispatcherQueueTimer = Microsoft.UI.Dispatching.DispatcherQueueTimer;
@@ -22,6 +25,8 @@ public sealed partial class MainWindow : Window
     private const double DragThreshold = 4;
     private static readonly TimeSpan BackgroundRefreshDebounce = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan CardRefreshDebounce = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan ButtonRefreshDebounce = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan ResizeDuration = TimeSpan.FromMilliseconds(190);
 
     private readonly AppSettings _settings;
     private readonly Action _saveSettings;
@@ -40,6 +45,17 @@ public sealed partial class MainWindow : Window
     private UIElement? _hoursView;
     private UIElement? _notesView;
     private bool _exiting;
+    private readonly IntPtr _hwnd;
+    private bool _frameRemoved;
+    private readonly DispatcherQueueTimer _resizeTimer;
+    private SizeInt32 _resizeFrom;
+    private SizeInt32 _resizeTarget;
+    private DateTime _resizeStart;
+    private bool _sizedOnce;
+    private Storyboard? _spin;
+    private readonly DispatcherQueueTimer _refreshTimeout;
+    private List<ToggleButton> _tabs = [];
+    private DateTimeOffset _lastButtonRefresh = DateTimeOffset.MinValue;
 
     public MainWindow(MainViewModel viewModel, AppSettings settings, Action saveSettings, Action<string?> refreshRequested)
     {
@@ -59,11 +75,35 @@ public sealed partial class MainWindow : Window
         _presenter.IsMinimizable = false;
         _presenter.IsAlwaysOnTop = settings.Pinned;
         AppWindow.SetPresenter(_presenter);
-        NativeMethods.SetRoundedCorners(WinRT.Interop.WindowNative.GetWindowHandle(this));
-        AppWindow.Resize(new SizeInt32(320, 140));
+        var hwnd = _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        NativeMethods.SetRoundedCorners(hwnd);
+        NativeMethods.UseDarkFrame(hwnd);
+        NativeMethods.SetBorderColor(hwnd, 0x2C2C33);
+        AppWindow.Resize(new SizeInt32(372, 160));
+
+        // translucent dark acrylic; solid fallback when unsupported
+        if (WidgetBackdrop.IsSupported) SystemBackdrop = new WidgetBackdrop();
+        else RootGrid.Background = Theme.Get<Brush>("WindowFallbackBrush");
+
+        var (track, tabs) = Theme.Segmented(["Horas", "Notas"], 0, i => OpenDrawer(i == 1 ? "notes" : "hours"));
+        _tabs = tabs;
+        TabsHost.Child = track;
+
+        _resizeTimer = DispatcherQueue.CreateTimer();
+        _resizeTimer.Interval = TimeSpan.FromMilliseconds(15);
+        _resizeTimer.Tick += (_, _) => ResizeStep();
+        _refreshTimeout = DispatcherQueue.CreateTimer();
+        _refreshTimeout.Interval = TimeSpan.FromSeconds(20);
+        _refreshTimeout.IsRepeating = false;
+        _refreshTimeout.Tick += (_, _) => StopRefreshing();
+        ViewModel.StateApplied += OnStateApplied;
 
         AppWindow.Closing += OnClosing;
         ContentPanel.SizeChanged += (_, _) => ResizeToContent();
+        RootGrid.Loaded += (_, _) =>
+        {
+            if (RootGrid.XamlRoot is { } root) root.Changed += (_, _) => ResizeToContent();
+        };
         RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPointerPressed), false);
         RootGrid.PointerMoved += OnPointerMoved;
         RootGrid.PointerReleased += OnPointerReleased;
@@ -76,7 +116,12 @@ public sealed partial class MainWindow : Window
         _captionTimer.Start();
 
         UpdatePinVisual();
-        Closed += (_, _) => _captionTimer.Stop();
+        UpdateStatusDot();
+        Closed += (_, _) =>
+        {
+            _captionTimer.Stop();
+            _resizeTimer.Stop();
+        };
     }
 
     public MainViewModel ViewModel { get; }
@@ -87,6 +132,9 @@ public sealed partial class MainWindow : Window
 
     /// <summary>Raised when the drawer becomes visible with the given tab ("hours"/"notes").</summary>
     public event Action<string>? DrawerShown;
+
+    /// <summary>Opens "Contas e login" (header gear button).</summary>
+    public Action? OpenSettings { get; set; }
 
     public void SetDrawerViews(UIElement hours, UIElement notes)
     {
@@ -109,6 +157,12 @@ public sealed partial class MainWindow : Window
         {
             AppWindow.Show(false);
         }
+        if (!_frameRemoved)
+        {
+            _frameRemoved = true;
+            NativeMethods.RemoveNonClientFrame(_hwnd);
+        }
+        NativeMethods.SetTopmost(_hwnd, _settings.Pinned);
         _settings.WindowVisible = true;
         _saveSettings();
         ShownChanged?.Invoke(true);
@@ -158,13 +212,49 @@ public sealed partial class MainWindow : Window
         var w = ContentPanel.ActualWidth;
         var h = ContentPanel.ActualHeight;
         if (w <= 0 || h <= 0) return;
-        var factor = _settings.Zoom * Scale;
+        var zoom = _settings.Zoom;
+        ZoomBox.Width = w * zoom;
+        ZoomBox.Height = h * zoom;
+        var factor = zoom * Scale;
         var size = new SizeInt32((int)Math.Ceiling(w * factor), (int)Math.Ceiling(h * factor));
-        if (AppWindow.Size.Width != size.Width || AppWindow.Size.Height != size.Height)
+        if (_sizedOnce && size.Width == _resizeTarget.Width && size.Height == _resizeTarget.Height) return;
+        _resizeTarget = size;
+        if (!_sizedOnce || !AppWindow.IsVisible)
         {
-            var oldPos = AppWindow.Position;
-            AppWindow.Resize(size);
-            AppWindow.Move(ClampToWorkArea(oldPos, size));
+            _sizedOnce = true;
+            _resizeTimer.Stop();
+            ApplySize(size, clamp: true);
+            return;
+        }
+        // grow/shrink smoothly (the content is top-left anchored, so it is never distorted)
+        _resizeFrom = AppWindow.Size;
+        _resizeStart = DateTime.UtcNow;
+        _resizeTimer.Start();
+    }
+
+    private void ResizeStep()
+    {
+        var t = Math.Clamp((DateTime.UtcNow - _resizeStart) / ResizeDuration, 0, 1);
+        var e = 1 - Math.Pow(1 - t, 3);
+        if (t >= 1)
+        {
+            _resizeTimer.Stop();
+            ApplySize(_resizeTarget, clamp: true);
+            return;
+        }
+        ApplySize(new SizeInt32(
+            (int)Math.Round(_resizeFrom.Width + (_resizeTarget.Width - _resizeFrom.Width) * e),
+            (int)Math.Round(_resizeFrom.Height + (_resizeTarget.Height - _resizeFrom.Height) * e)), clamp: false);
+    }
+
+    private void ApplySize(SizeInt32 size, bool clamp)
+    {
+        var pos = AppWindow.Position;
+        if (AppWindow.Size.Width != size.Width || AppWindow.Size.Height != size.Height) AppWindow.Resize(size);
+        if (clamp && !_dragging)
+        {
+            var clamped = ClampToWorkArea(pos, size);
+            if (clamped.X != pos.X || clamped.Y != pos.Y) AppWindow.Move(clamped);
         }
     }
 
@@ -285,14 +375,82 @@ public sealed partial class MainWindow : Window
     {
         _settings.Pinned = !_settings.Pinned;
         _presenter.IsAlwaysOnTop = _settings.Pinned;
+        NativeMethods.SetTopmost(_hwnd, _settings.Pinned);
         _saveSettings();
         UpdatePinVisual();
     }
 
     private void UpdatePinVisual()
     {
-        PinButton.Opacity = _settings.Pinned ? 1.0 : 0.35;
+        PinIcon.Glyph = _settings.Pinned ? "\uE842" : "\uE718"; // filled pushpin / outline pushpin
+        PinButton.Foreground = _settings.Pinned ? Theme.Accent : Theme.TextSecondary;
         ToolTipService.SetToolTip(PinButton, _settings.Pinned ? "Fixado no topo (clique para soltar)" : "Manter sempre visível");
+    }
+
+    private void OnRefreshClick(object sender, RoutedEventArgs e)
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (now - _lastButtonRefresh < ButtonRefreshDebounce) return;
+        _lastButtonRefresh = now;
+        _lastBackgroundRefresh = now;
+        StartRefreshing();
+        _refreshRequested(null);
+    }
+
+    private void OnSettingsClick(object sender, RoutedEventArgs e) => OpenSettings?.Invoke();
+
+    private void StartRefreshing()
+    {
+        if (_spin is null)
+        {
+            var anim = new DoubleAnimation { From = 0, To = 360, Duration = new Duration(TimeSpan.FromSeconds(0.9)), RepeatBehavior = RepeatBehavior.Forever };
+            Storyboard.SetTarget(anim, RefreshRotation);
+            Storyboard.SetTargetProperty(anim, "Angle");
+            _spin = new Storyboard();
+            _spin.Children.Add(anim);
+        }
+        _spin.Begin();
+        UpdatedText.Text = "atualizando…";
+        _refreshTimeout.Stop();
+        _refreshTimeout.Start();
+    }
+
+    private void StopRefreshing()
+    {
+        _refreshTimeout.Stop();
+        if (_spin is null) return;
+        _spin.Stop();
+        RefreshRotation.Angle = 0;
+        UpdatedText.Text = ViewModel.LastUpdatedText;
+    }
+
+    private void OnStateApplied()
+    {
+        StopRefreshing();
+        UpdateStatusDot();
+    }
+
+    private void UpdateStatusDot()
+    {
+        var accounts = ViewModel.Accounts;
+        StatusDot.Fill = accounts.Any(a => a.State.HasUsage && !a.State.Stale) ? Theme.Success
+            : accounts.Any(a => a.State.Stale || a.State.Status != Core.Usage.AccountStatus.Loading) ? Theme.Warning
+            : Theme.TextTertiary;
+    }
+
+    private void RotateChevron(bool open)
+    {
+        var anim = new DoubleAnimation
+        {
+            To = open ? 180 : 0,
+            Duration = new Duration(TimeSpan.FromMilliseconds(220)),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        Storyboard.SetTarget(anim, ChevronRotation);
+        Storyboard.SetTargetProperty(anim, "Angle");
+        var sb = new Storyboard();
+        sb.Children.Add(anim);
+        sb.Begin();
     }
 
     private void OnDrawerToggleClick(object sender, RoutedEventArgs e)
@@ -301,17 +459,13 @@ public sealed partial class MainWindow : Window
         else OpenDrawer(_settings.DrawerTab);
     }
 
-    private void OnHoursTabClick(object sender, RoutedEventArgs e) => OpenDrawer("hours");
-
-    private void OnNotesTabClick(object sender, RoutedEventArgs e) => OpenDrawer("notes");
-
     private void OpenDrawer(string tab)
     {
         tab = tab == "notes" ? "notes" : "hours";
+        if (DrawerHost.Visibility != Visibility.Visible) RotateChevron(true);
         DrawerHost.Visibility = Visibility.Visible;
-        DrawerToggle.Content = "▴ Horas · Notas";
-        HoursTab.IsChecked = tab == "hours";
-        NotesTab.IsChecked = tab == "notes";
+        ToolTipService.SetToolTip(DrawerToggle, "Fechar horas e notas");
+        Theme.Select(_tabs, tab == "notes" ? 1 : 0);
         DrawerContent.Content = tab == "hours" ? _hoursView : _notesView;
         _settings.DrawerOpen = true;
         _settings.DrawerTab = tab;
@@ -322,7 +476,8 @@ public sealed partial class MainWindow : Window
     private void CloseDrawer()
     {
         DrawerHost.Visibility = Visibility.Collapsed;
-        DrawerToggle.Content = "▾ Horas · Notas";
+        RotateChevron(false);
+        ToolTipService.SetToolTip(DrawerToggle, "Horas e notas");
         DrawerContent.Content = null;
         _settings.DrawerOpen = false;
         _saveSettings();

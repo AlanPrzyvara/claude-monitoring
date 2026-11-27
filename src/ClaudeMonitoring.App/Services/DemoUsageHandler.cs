@@ -14,7 +14,7 @@ internal sealed class DemoUsageHandler : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var token = request.Headers.Authorization?.Parameter ?? "";
-        var seed = Math.Abs(token.GetHashCode()) % 60;
+        var seed = token.Sum(c => (int)c) % 60; // stable per token, unlike string.GetHashCode
         var now = DateTimeOffset.UtcNow;
         var json = $$$"""
             {"five_hour":{"utilization":{{{20 + seed}}}.4,"resets_at":"{{{now.AddMinutes(160):yyyy-MM-ddTHH:mm:ss.ffffffzzz}}}"},
