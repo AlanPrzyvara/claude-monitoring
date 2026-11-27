@@ -2,12 +2,318 @@
 <Application
     x:Class="ClaudeMonitoring.App.App"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    RequestedTheme="Dark">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+
+            <!-- ===================== Design system ===================== -->
+
+            <!-- Brand accent (Claude terracotta). Overrides the system accent so checkboxes,
+                 accent buttons, focus visuals etc. match the app. -->
+            <Color x:Key="SystemAccentColor">#FFD97757</Color>
+            <Color x:Key="SystemAccentColorLight1">#FFE0876A</Color>
+            <Color x:Key="SystemAccentColorLight2">#FFE3906F</Color>
+            <Color x:Key="SystemAccentColorLight3">#FFEFB39C</Color>
+            <Color x:Key="SystemAccentColorDark1">#FFC4623F</Color>
+            <Color x:Key="SystemAccentColorDark2">#FFA9512F</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF8A4024</Color>
+
+            <Color x:Key="AccentColor">#FFD97757</Color>
+            <Color x:Key="AccentLightColor">#FFEFA184</Color>
+            <Color x:Key="WindowFallbackColor">#FF1B1B20</Color>
+            <Color x:Key="AcrylicTintColor">#FF15151A</Color>
+
+            <!-- text -->
+            <SolidColorBrush x:Key="TextPrimaryBrush" Color="#FFF3F3F5" />
+            <SolidColorBrush x:Key="TextSecondaryBrush" Color="#FFB9B9C2" />
+            <SolidColorBrush x:Key="TextTertiaryBrush" Color="#FF8B8B96" />
+            <SolidColorBrush x:Key="TextOnAccentBrush" Color="#FF1A1210" />
+            <SolidColorBrush x:Key="WarningTextBrush" Color="#FFF0B46A" />
+            <SolidColorBrush x:Key="ErrorTextBrush" Color="#FFF08A80" />
+            <SolidColorBrush x:Key="SuccessTextBrush" Color="#FF6FD49A" />
+
+            <!-- surfaces (translucent: they sit on the acrylic/mica backdrop) -->
+            <SolidColorBrush x:Key="WindowFallbackBrush" Color="{StaticResource WindowFallbackColor}" />
+            <SolidColorBrush x:Key="WindowTintBrush" Color="#4D111115" />
+            <SolidColorBrush x:Key="CardFillBrush" Color="#0DFFFFFF" />
+            <SolidColorBrush x:Key="CardFillHoverBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="ControlFillBrush" Color="#0FFFFFFF" />
+            <SolidColorBrush x:Key="SubtleFillHoverBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="SubtleFillPressedBrush" Color="#0AFFFFFF" />
+            <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#26FFFFFF" />
+            <SolidColorBrush x:Key="DividerBrush" Color="#14FFFFFF" />
+            <SolidColorBrush x:Key="TrackBrush" Color="#1CFFFFFF" />
+            <SolidColorBrush x:Key="GridLineBrush" Color="#10FFFFFF" />
+            <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
+            <SolidColorBrush x:Key="AccentSoftBrush" Color="#26D97757" />
+            <SolidColorBrush x:Key="WarningSoftBrush" Color="#26F0A040" />
+
+            <LinearGradientBrush x:Key="CardStrokeBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#24FFFFFF" />
+                <GradientStop Offset="1" Color="#0AFFFFFF" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="CardSheenBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#12FFFFFF" />
+                <GradientStop Offset="1" Color="#07FFFFFF" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="RecommendedStrokeBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Offset="0" Color="#E6E3906F" />
+                <GradientStop Offset="0.55" Color="#66D97757" />
+                <GradientStop Offset="1" Color="#1FD97757" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="RecommendedFillBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#24D97757" />
+                <GradientStop Offset="1" Color="#0AD97757" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="LogoBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Offset="0" Color="#FFEFA184" />
+                <GradientStop Offset="1" Color="#FFC65F3C" />
+            </LinearGradientBrush>
+
+            <!-- shape / spacing -->
+            <CornerRadius x:Key="CardCornerRadius">10</CornerRadius>
+            <CornerRadius x:Key="ControlCornerRadiusM">6</CornerRadius>
+            <CornerRadius x:Key="ChipCornerRadius">9</CornerRadius>
+            <Thickness x:Key="CardPadding">14,12,14,12</Thickness>
+            <Thickness x:Key="WindowPadding">12,10,12,12</Thickness>
+
+            <!-- fonts -->
+            <FontFamily x:Key="TextFont">Segoe UI Variable Text, Segoe UI</FontFamily>
+            <FontFamily x:Key="DisplayFont">Segoe UI Variable Display, Segoe UI</FontFamily>
+            <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+            <!-- text styles -->
+            <Style x:Key="CaptionTextStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+                <Setter Property="FontSize" Value="11" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+            </Style>
+            <Style x:Key="TertiaryCaptionTextStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
+                <Setter Property="Foreground" Value="{StaticResource TextTertiaryBrush}" />
+            </Style>
+            <Style x:Key="BodyTextStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+            </Style>
+            <Style x:Key="BodyStrongTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextStyle}">
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+            <Style x:Key="TitleTextStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyTextStyle}">
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+            </Style>
+            <Style x:Key="DisplayTextStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+                <Setter Property="FontSize" Value="30" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+            </Style>
+
+            <!-- cards / chips -->
+            <Style x:Key="CardBorderStyle" TargetType="Border">
+                <Setter Property="Background" Value="{StaticResource CardSheenBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource CardStrokeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="{StaticResource CardCornerRadius}" />
+                <Setter Property="Padding" Value="{StaticResource CardPadding}" />
+            </Style>
+            <Style x:Key="ChipBorderStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="{StaticResource ChipCornerRadius}" />
+                <Setter Property="Padding" Value="7,1,8,2" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+
+            <!-- Subtle (transparent) button: hover/pressed fills, used for icon and text buttons -->
+            <Style x:Key="SubtleButtonStyle" TargetType="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="8,4,8,4" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadiusM}" />
+                <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualMargin" Value="-2" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Grid x:Name="RootGrid" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+                                <Grid.BackgroundTransition>
+                                    <BrushTransition Duration="0:0:0.083" />
+                                </Grid.BackgroundTransition>
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Background" Value="{StaticResource SubtleFillHoverBrush}" />
+                                                <Setter Target="ContentPresenter.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Background" Value="{StaticResource SubtleFillPressedBrush}" />
+                                                <Setter Target="ContentPresenter.Opacity" Value="0.75" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="ContentPresenter.Opacity" Value="0.35" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <ContentPresenter x:Name="ContentPresenter"
+                                                  Opacity="0.92"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  ContentTransitions="{TemplateBinding ContentTransitions}"
+                                                  Foreground="{TemplateBinding Foreground}"
+                                                  FontSize="{TemplateBinding FontSize}"
+                                                  Padding="{TemplateBinding Padding}"
+                                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                  AutomationProperties.AccessibilityView="Raw" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="IconButtonStyle" TargetType="Button" BasedOn="{StaticResource SubtleButtonStyle}">
+                <Setter Property="Width" Value="28" />
+                <Setter Property="Height" Value="28" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
+
+            <!-- Filled buttons -->
+            <Style x:Key="PrimaryButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+                <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadiusM}" />
+                <Setter Property="Padding" Value="14,5,14,6" />
+                <Setter Property="MinWidth" Value="84" />
+                <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
+            <Style x:Key="SecondaryButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadiusM}" />
+                <Setter Property="Padding" Value="14,5,14,6" />
+                <Setter Property="MinWidth" Value="84" />
+                <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
+
+            <!-- Segmented control item -->
+            <Style x:Key="SegmentToggleStyle" TargetType="ToggleButton">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="12,4,12,5" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="CornerRadius" Value="5" />
+                <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ToggleButton">
+                            <Grid x:Name="RootGrid" Background="{TemplateBinding Background}" CornerRadius="{TemplateBinding CornerRadius}">
+                                <Grid.BackgroundTransition>
+                                    <BrushTransition Duration="0:0:0.12" />
+                                </Grid.BackgroundTransition>
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal" />
+                                        <VisualState x:Name="PointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Background" Value="{StaticResource SubtleFillPressedBrush}" />
+                                                <Setter Target="ContentPresenter.Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Pressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Background" Value="{StaticResource SubtleFillPressedBrush}" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Disabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="ContentPresenter.Opacity" Value="0.4" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="Checked">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Background" Value="{StaticResource SegmentSelectedBrush}" />
+                                                <Setter Target="ContentPresenter.Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                <Setter Target="ContentPresenter.FontWeight" Value="SemiBold" />
+                                                <Setter Target="Highlight.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPointerOver">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Background" Value="{StaticResource SegmentSelectedBrush}" />
+                                                <Setter Target="ContentPresenter.Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                <Setter Target="ContentPresenter.FontWeight" Value="SemiBold" />
+                                                <Setter Target="Highlight.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedPressed">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Background" Value="{StaticResource SegmentSelectedBrush}" />
+                                                <Setter Target="ContentPresenter.Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                <Setter Target="ContentPresenter.FontWeight" Value="SemiBold" />
+                                                <Setter Target="Highlight.Opacity" Value="1" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                        <VisualState x:Name="CheckedDisabled">
+                                            <VisualState.Setters>
+                                                <Setter Target="RootGrid.Background" Value="{StaticResource SegmentSelectedBrush}" />
+                                                <Setter Target="ContentPresenter.Opacity" Value="0.4" />
+                                            </VisualState.Setters>
+                                        </VisualState>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border x:Name="Highlight" Opacity="0" BorderThickness="0,1,0,0" CornerRadius="{TemplateBinding CornerRadius}"
+                                        BorderBrush="#1FFFFFFF" IsHitTestVisible="False" />
+                                <ContentPresenter x:Name="ContentPresenter"
+                                                  Content="{TemplateBinding Content}"
+                                                  ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                  Foreground="{TemplateBinding Foreground}"
+                                                  FontSize="{TemplateBinding FontSize}"
+                                                  Padding="{TemplateBinding Padding}"
+                                                  HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                  VerticalContentAlignment="Center"
+                                                  AutomationProperties.AccessibilityView="Raw" />
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="SegmentTrackStyle" TargetType="Border">
+                <Setter Property="Background" Value="{StaticResource ControlFillBrush}" />
+                <Setter Property="BorderBrush" Value="#0FFFFFFF" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="7" />
+                <Setter Property="Padding" Value="2" />
+            </Style>
+
+            <!-- Inputs: rounder, quieter -->
+            <Style x:Key="FieldTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource DefaultTextBoxStyle}">
+                <Setter Property="CornerRadius" Value="{StaticResource ControlCornerRadiusM}" />
+                <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
+                <Setter Property="FontSize" Value="13" />
+            </Style>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
