@@ -87,6 +87,33 @@ public static class HooksInstaller
         hook is JsonObject h && h["command"] is JsonValue v && v.TryGetValue<string>(out var cmd) &&
         cmd.Contains(Marker, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Commands of our hooks (there is one per event; all normally identical).</summary>
+    public static List<string> OurCommands(JsonObject settings)
+    {
+        var list = new List<string>();
+        if (settings["hooks"] is not JsonObject hooks) return list;
+        foreach (var (_, value) in hooks)
+        {
+            if (value is not JsonArray arr) continue;
+            foreach (var entry in arr)
+            {
+                if (entry is not JsonObject o || o["hooks"] is not JsonArray inner) continue;
+                foreach (var h in inner)
+                {
+                    if (IsOurs(h) && h!["command"]!.GetValue<string>() is { } cmd) list.Add(cmd);
+                }
+            }
+        }
+        return list;
+    }
+
+    /// <summary>True when every installed hook of ours runs <paramref name="exePath"/> (false when none is installed).</summary>
+    public static bool PointsTo(JsonObject settings, string exePath)
+    {
+        var cmds = OurCommands(settings);
+        return cmds.Count > 0 && cmds.All(c => c.StartsWith($"\"{exePath}\"", StringComparison.OrdinalIgnoreCase));
+    }
+
     public static string Serialize(JsonObject settings) => settings.ToJsonString(Indented);
 
     /// <summary>Writes the new settings after backing up the current file to settings.json.bak-claudemonitoring-&lt;epoch&gt;.</summary>

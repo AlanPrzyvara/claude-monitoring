@@ -38,6 +38,9 @@ public partial class App : Application
     public OAuthClient OAuth => _oauth!;
     public UsageClient UsageClient => _usageClient!;
     public MainViewModel ViewModel { get; } = new();
+
+    /// <summary>Auto-update (Velopack/GitHub); inactive outside an installed copy.</summary>
+    public UpdateService? Updates { get; private set; }
     public DispatcherQueue Dispatcher => _dispatcher!;
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -46,7 +49,7 @@ public partial class App : Application
         AppPaths.EnsureDataDir();
         _settingsStore = new SettingsStore();
         Settings = _settingsStore.Load();
-        AutoStart.RefreshPathIfEnabled();
+        InstallMaintenance.RepairPaths(Settings);
 
         _usageClient = new UsageClient(DemoUsageHandler.Enabled ? new DemoUsageHandler() : null);
         _oauth = new OAuthClient();
@@ -80,6 +83,7 @@ public partial class App : Application
 
         OnServicesStarting();
         StartShortcuts();
+        StartUpdates();
 
         if (Settings.WindowVisible) _window.ShowWindow(activate: true);
         _tray.SetWindowVisible(_window.IsShown);
@@ -94,6 +98,31 @@ public partial class App : Application
     private void OnServicesStarting() => OnServicesStartingCore();
 
     public void SaveSettings() => _settingsStore?.Save(Settings);
+
+    private bool _updateNotified;
+
+    private void StartUpdates()
+    {
+        Updates = new UpdateService();
+        Updates.Changed += () => _dispatcher?.TryEnqueue(() =>
+        {
+            var ready = Updates.ReadyVersion;
+            _window?.SetUpdateAvailable(ready);
+            if (ready is not null && !_updateNotified)
+            {
+                _updateNotified = true;
+                ShowNotification("Atualização disponível", $"A versão {ready} foi baixada. Clique em “Atualizar” no monitor para reiniciar.");
+            }
+        });
+        Updates.Start();
+    }
+
+    /// <summary>Installs the downloaded update and restarts.</summary>
+    public void ApplyUpdate()
+    {
+        FlushNotes();
+        Updates?.ApplyAndRestart();
+    }
 
     private DispatcherQueueTimer? _appearanceSave;
 
@@ -184,6 +213,8 @@ public partial class App : Application
         _usageClient?.Dispose();
         _oauth?.Dispose();
         StopShortcuts();
+        Updates?.ApplyOnExit();
+        Updates?.Dispose();
         _tray?.Dispose();
         _window?.CloseForExit();
         Exit();

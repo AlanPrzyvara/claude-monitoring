@@ -12,6 +12,11 @@ public static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        // Velopack: must run first (handles install/update/uninstall hooks and exits when invoked by the installer)
+        Velopack.VelopackApp.Build()
+            .OnBeforeUninstallFastCallback(_ => Services.InstallMaintenance.BeforeUninstall())
+            .Run();
+
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
         if (RedirectToExistingInstance())

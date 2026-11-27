@@ -8,6 +8,25 @@ public static class AppPaths
     public static string DataDir { get; set; } = Environment.GetEnvironmentVariable("CLAUDE_MONITORING_DATA_DIR") is { Length: > 0 } overrideDir ? overrideDir : Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeMonitoring");
 
+    /// <summary>
+    /// Velopack package id. The installer puts the app in %LOCALAPPDATA%\&lt;PackId&gt; and deletes that folder on
+    /// uninstall, so it must never be the data folder (%LOCALAPPDATA%\ClaudeMonitoring).
+    /// </summary>
+    public const string PackId = "ClaudeMonitoring.App";
+
+    public static string InstallRoot => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), PackId);
+
+    /// <summary>Default data folder (ignores the CLAUDE_MONITORING_DATA_DIR override).</summary>
+    public static string DefaultDataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeMonitoring");
+
+    /// <summary>True when the data folder could be removed together with the installation.</summary>
+    public static bool DataInsideInstall(string dataDir, string installRoot)
+    {
+        var d = Path.GetFullPath(dataDir).TrimEnd('\\', '/') + "\\";
+        var i = Path.GetFullPath(installRoot).TrimEnd('\\', '/') + "\\";
+        return d.StartsWith(i, StringComparison.OrdinalIgnoreCase) || i.StartsWith(d, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static string DatabasePath => Path.Combine(DataDir, "usage.sqlite");
     public static string SettingsPath => Path.Combine(DataDir, "settings.json");
     public static string TokensDir => Path.Combine(DataDir, "tokens");

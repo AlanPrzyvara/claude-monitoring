@@ -428,6 +428,15 @@ public sealed partial class MainWindow : Window
 
     private void OnDashboardClick(object sender, RoutedEventArgs e) => OpenDashboard?.Invoke();
 
+    private void OnUpdateClick(object sender, RoutedEventArgs e) => App.Current?.ApplyUpdate();
+
+    /// <summary>Shows the "Atualizar" badge when a downloaded update is ready (null hides it).</summary>
+    public void SetUpdateAvailable(string? version)
+    {
+        UpdateButton.Visibility = version is null ? Visibility.Collapsed : Visibility.Visible;
+        ToolTipService.SetToolTip(UpdateButton, version is null ? null : $"Atualização {version} disponível — reiniciar para atualizar");
+    }
+
     private void StartRefreshing()
     {
         if (_spin is null)
