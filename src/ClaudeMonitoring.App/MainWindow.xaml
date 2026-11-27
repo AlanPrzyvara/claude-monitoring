@@ -43,7 +43,11 @@
                             <FontIcon Glyph="&#xE713;" FontSize="13" />
                         </Button>
                         <Button x:Name="PinButton" Style="{StaticResource IconButtonStyle}" Click="OnPinClick" AutomationProperties.Name="Fixar no topo">
-                            <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontSize="13" />
+                            <Grid>
+                                <!-- pinned = filled head (E842) under the outline pin (E718, keeps the needle) -->
+                                <FontIcon x:Name="PinFill" Glyph="&#xE842;" FontSize="13" Visibility="Collapsed" />
+                                <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontSize="13" />
+                            </Grid>
                         </Button>
                         <Button x:Name="DrawerToggle" Style="{StaticResource IconButtonStyle}" Click="OnDrawerToggleClick"
                                 ToolTipService.ToolTip="Horas e notas" AutomationProperties.Name="Horas e notas">

@@ -48,6 +48,9 @@ public sealed partial class AccountsWindow : Window
         AppWindow.Resize(new SizeInt32((int)(640 * scale), (int)(780 * scale)));
         var scroller = new ScrollViewer { Content = BuildLayout(), Padding = new Thickness(28, 6, 28, 24) };
         Grid.SetRow(scroller, 1);
+        // open without a focused text box (no caret / accent underline)
+        scroller.IsTabStop = true;
+        root.Loaded += (_, _) => scroller.Focus(FocusState.Programmatic);
         root.Children.Add(scroller);
         Content = root;
         Closed += (_, _) => _loginCts?.Cancel();

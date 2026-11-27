@@ -382,7 +382,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdatePinVisual()
     {
-        PinIcon.Glyph = _settings.Pinned ? "\uE842" : "\uE718"; // filled pushpin / outline pushpin
+        PinFill.Visibility = _settings.Pinned ? Visibility.Visible : Visibility.Collapsed;
         PinButton.Foreground = _settings.Pinned ? Theme.Accent : Theme.TextSecondary;
         ToolTipService.SetToolTip(PinButton, _settings.Pinned ? "Fixado no topo (clique para soltar)" : "Manter sempre visível");
     }
