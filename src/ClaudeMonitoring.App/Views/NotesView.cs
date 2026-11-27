@@ -48,7 +48,7 @@ public sealed partial class NotesView : UserControl
         Width = HoursView.ViewWidth;
         _doc = _store.LoadLive(DateTime.Today);
         _title.Style = Theme.Style("BodyStrongTextStyle");
-        _historyChip = Theme.Chip("histórico", Theme.WarningSoft, Theme.Warning, "");
+        _historyChip = Theme.Chip("histórico", Theme.WarningSoft, Theme.Warning, "\uE81C");
         _historyChip.Visibility = Visibility.Collapsed;
         _hint = Theme.Text("Enter nova linha  ·  \"texto:\" grupo  ·  \"- texto\" nota  ·  itens marcados somem no dia seguinte", "TertiaryCaptionTextStyle");
         _hint.FontSize = 10;
@@ -99,8 +99,8 @@ public sealed partial class NotesView : UserControl
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         nav.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var prev = NavButton("", "Dia anterior (histórico)", -1);
-        var next = NavButton("", "Próximo dia", 1);
+        var prev = NavButton("\uE76B", "Dia anterior (histórico)", -1);
+        var next = NavButton("\uE76C", "Próximo dia", 1);
         var center = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Center };
         center.Children.Add(_title);
         center.Children.Add(_historyChip);
@@ -392,7 +392,7 @@ public sealed partial class NotesView : UserControl
         Background = isChecked ? Theme.Accent : Theme.Transparent,
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
-        Child = isChecked ? Theme.Icon("", 10, Theme.Get<Brush>("TextOnAccentBrush")) : null,
+        Child = isChecked ? Theme.Icon("\uE73E", 10, Theme.Get<Brush>("TextOnAccentBrush")) : null,
     };
 
     /// <summary>Flushes pending edits (called on app exit).</summary>

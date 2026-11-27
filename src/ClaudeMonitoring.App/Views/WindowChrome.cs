@@ -63,7 +63,7 @@ internal static class WindowChrome
             CornerRadius = new CornerRadius(5),
             Background = Theme.Get<Brush>("LogoBrush"),
             VerticalAlignment = VerticalAlignment.Center,
-            Child = Theme.Icon("", 10, new SolidColorBrush(Color.FromArgb(255, 58, 26, 14))),
+            Child = Theme.Icon("\uEDAD", 10, new SolidColorBrush(Color.FromArgb(255, 58, 26, 14))),
         };
         bar.Children.Add(mark);
         var text = Theme.Text(title, "CaptionTextStyle");
