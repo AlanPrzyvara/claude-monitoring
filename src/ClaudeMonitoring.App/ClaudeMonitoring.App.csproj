@@ -26,6 +26,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\ClaudeMonitoring.Core\ClaudeMonitoring.Core.csproj" />
+    <!-- ships ClaudeMonitoring.Hook.exe next to the app (used by the optional hours hooks) -->
+    <ProjectReference Include="..\ClaudeMonitoring.Hook\ClaudeMonitoring.Hook.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\app.ico" CopyToOutputDirectory="PreserveNewest" />

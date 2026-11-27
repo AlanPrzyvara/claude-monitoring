@@ -168,21 +168,7 @@ public partial class App : Application
 
     partial void OnExitingCore();
 
-    /// <summary>Shows a simple message dialog on the main window.</summary>
-    public async Task<bool> ConfirmAsync(XamlRoot? root, string title, string message, string primary, string? close = "Cancelar")
-    {
-        root ??= _window?.Content.XamlRoot;
-        if (root is null) return false;
-        var dialog = new ContentDialog
-        {
-            Title = title,
-            Content = new ScrollViewer { Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true }, MaxHeight = 360 },
-            PrimaryButtonText = primary,
-            CloseButtonText = close,
-            DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = root,
-            RequestedTheme = ElementTheme.Dark,
-        };
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
-    }
+    /// <summary>Shows a confirmation in a standalone window (the floating window is too small for dialogs).</summary>
+    public Task<bool> ConfirmAsync(XamlRoot? root, string title, string message, string primary, string? close = "Cancelar") =>
+        Views.MessageWindow.ShowAsync(title, message, primary, close);
 }
