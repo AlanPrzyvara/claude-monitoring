@@ -47,6 +47,12 @@ public sealed partial class NotesView : UserControl
         _store = store;
         Width = HoursView.ViewWidth;
         _doc = _store.LoadLive(DateTime.Today);
+        // quick notes / spreadsheet edits: reload the checklist (our own saves are ignored)
+        _store.Changed += source =>
+        {
+            if (ReferenceEquals(source, this)) return;
+            DispatcherQueue.TryEnqueue(ReloadFromStore);
+        };
         _title.Style = Theme.Style("BodyStrongTextStyle");
         _historyChip = Theme.Chip("histórico", Theme.WarningSoft, Theme.Warning, "\uE81C");
         _historyChip.Visibility = Visibility.Collapsed;
@@ -156,6 +162,13 @@ public sealed partial class NotesView : UserControl
 
     // ---------- live editing ----------
 
+    private void ReloadFromStore()
+    {
+        if (_saveTimer.IsRunning) SaveNow();
+        _doc = _store.LoadLive(DateTime.Today);
+        if (_historyIndex < 0) ShowLive();
+    }
+
     private void ShowLive()
     {
         _historyIndex = -1;
@@ -173,6 +186,17 @@ public sealed partial class NotesView : UserControl
         var grid = new Grid { ColumnSpacing = 0 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // duration / extra set by a quick note or in the spreadsheet
+        if (line.DurationMinutes is not null || line.Extra != ExtraType.Normal)
+        {
+            var info = string.Join(" · ", new[] { NoteDurations.Format(line.DurationMinutes), line.Extra == ExtraType.Normal ? "" : NoteSheet.ExtraLabel(line.Extra) }.Where(x => x.Length > 0));
+            var chip = Theme.Chip(info, line.Extra == ExtraType.Normal ? Theme.Get<Brush>("ControlFillBrush") : ExtraChipBrush(line.Extra),
+                line.Extra == ExtraType.Normal ? Theme.TextSecondary : Theme.TextPrimary);
+            chip.Margin = new Thickness(4, 0, 4, 0);
+            Grid.SetColumn(chip, 2);
+            grid.Children.Add(chip);
+        }
         var check = new CheckBox
         {
             IsChecked = line.Checked,
@@ -293,6 +317,7 @@ public sealed partial class NotesView : UserControl
             {
                 e.Handled = true;
                 _doc.Lines.Remove(row.Line);
+                _store.Delete(row.Line, this);
                 _rows.RemoveAt(index);
                 _lines.Children.Remove(row.Root);
                 UpdatePlaceholders();
@@ -330,7 +355,7 @@ public sealed partial class NotesView : UserControl
         if (_historyIndex >= 0) return;
         try
         {
-            _store.SaveLive(_doc);
+            _store.SaveLive(_doc, this);
         }
         catch (Exception ex)
         {
@@ -393,6 +418,13 @@ public sealed partial class NotesView : UserControl
         HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center,
         Child = isChecked ? Theme.Icon("\uE73E", 10, Theme.Get<Brush>("TextOnAccentBrush")) : null,
+    };
+
+    internal static Brush ExtraChipBrush(ExtraType t) => t switch
+    {
+        ExtraType.Extra => Theme.AccentSoft,
+        ExtraType.ExtraNoturno => Theme.Get<Brush>("NightSoftBrush"),
+        _ => Theme.Get<Brush>("ControlFillBrush"),
     };
 
     /// <summary>Flushes pending edits (called on app exit).</summary>

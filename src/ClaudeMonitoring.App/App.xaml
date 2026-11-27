@@ -58,6 +58,9 @@
                 <GradientStop Offset="1" Color="#00D97757" />
             </RadialGradientBrush>
             <SolidColorBrush x:Key="WarningSoftBrush" Color="#26F0A040" />
+            <!-- "Extra noturno" (night overtime): indigo / moon -->
+            <SolidColorBrush x:Key="NightBrush" Color="#FF9AA3FF" />
+            <SolidColorBrush x:Key="NightSoftBrush" Color="#337C83F0" />
 
             <LinearGradientBrush x:Key="CardStrokeBrush" StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Offset="0" Color="#24FFFFFF" />
