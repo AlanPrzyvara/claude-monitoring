@@ -20,15 +20,17 @@ de macOS "Uso Claude" (nenhum código foi copiado).
 
 <table>
   <tr>
-    <td align="center" valign="top"><img src="docs/screenshots/hours.png" alt="Gaveta Horas" width="300"><br><em>Gaveta "Horas": total do período, gráfico por conta e projetos.</em></td>
+    <td align="center" valign="top"><img src="docs/screenshots/hours.png" alt="Gaveta Horas" width="300"><br><em>Gaveta "Horas": total do período, gráfico por conta e projetos com cor própria.</em></td>
     <td align="center" valign="top"><img src="docs/screenshots/notes.png" alt="Gaveta Notas" width="300"><br><em>Gaveta "Notas": checklist diário com grupos e notas livres.</em></td>
   </tr>
 </table>
 
-<p align="center">
-  <img src="docs/screenshots/accounts.png" alt="Janela Contas e login" width="560">
-</p>
-<p align="center"><em>"Contas e login": contas do Claude Code e login opcional pelo navegador.</em></p>
+<table>
+  <tr>
+    <td align="center" valign="top"><img src="docs/screenshots/appearance.png" alt="Configurações, seção Aparência" width="380"><br><em>Configurações › Aparência: fundo acrílico, transparente, Mica ou sólido, opacidades e cor de destaque.</em></td>
+    <td align="center" valign="top"><img src="docs/screenshots/accounts.png" alt="Configurações, seção Contas" width="380"><br><em>Configurações › Contas: contas do Claude Code e login opcional pelo navegador.</em></td>
+  </tr>
+</table>
 
 <p align="center">
   <img src="docs/screenshots/tray.png" alt="Ícone da bandeja em barra escura e clara" width="388">
@@ -45,13 +47,21 @@ de macOS "Uso Claude" (nenhum código foi copiado).
   - Cores: verde abaixo de 50%, amarelo de 50% a 80%, vermelho acima de 80%.
   - Com mais de uma conta, a **conta recomendada** (a com mais folga) ganha destaque e o selo "recomendada".
   - Sem conexão, os últimos números continuam visíveis (anéis esmaecidos e aviso "sem conexão").
-  - Botões no topo: atualizar, contas e login, fixar por cima das outras janelas (alfinete) e abrir a gaveta
+  - Botões no topo: atualizar, configurações, fixar por cima das outras janelas (alfinete) e abrir a gaveta
     de horas e notas. **Ctrl + roda do mouse** muda o zoom (0,8× a 2,5×).
   - Clique no fundo atualiza tudo (no máximo a cada 10 s); clique num cartão atualiza (a cada 5 s).
   - Posição, zoom e fixação são lembrados.
+- **Aparência personalizável** (engrenagem › *Aparência*), aplicada na hora:
+  - Fundo **Acrílico** (desfoque), **Transparente** (vê-se o que está atrás, sem desfoque), **Mica** ou **Sólido**;
+    opacidade do fundo e cor do fundo (predefinições ou seletor de cor).
+  - Opacidade dos cartões e opacidade geral do conteúdo; aviso quando a combinação pode prejudicar a leitura.
+  - **Efeitos de destaque** (brilho suave na cor de destaque no topo da janela e no cartão da conta com mais
+    folga, mesmo com uma conta só) e **cor de destaque** personalizável (padrão terracota), usada no app todo.
+  - *Restaurar padrão* volta tudo ao visual original.
 - **Ícone na bandeja** desenhado na hora com o % da sessão (cor pelo limite) e uma barrinha da semana;
   dica "Sessão 42% · Semana 17%". Clique esquerdo mostra/oculta a janela. Menu: Mostrar/Ocultar janela,
-  Atualizar agora, Tamanho original, Contas e login…, Ativar/Desativar rastreamento de horas…,
+  Atualizar agora, Tamanho original, Contas e login… (abre *Configurações › Contas*),
+  Ativar/Desativar rastreamento de horas…,
   Iniciar com o Windows, Notificação de teste, Sair. Fechar a janela só a esconde.
 - **Notificações** ao chegar em 80% (sessão ou semana), uma vez por janela de uso, sugerindo outra conta com
   folga; e um aviso quando a janela renova.
@@ -67,6 +77,8 @@ de macOS "Uso Claude" (nenhum código foi copiado).
   dica ao passar o mouse; no dia, clique em colunas para somar a seleção; nas outras vistas, clique numa barra
   para abrir aquele dia. Legenda clicável filtra contas; filtro por projeto; lista de projetos com total, que
   expande para as sessões (título, início, duração). A dica do projeto mostra tokens (entrada/saída/cache).
+  Cada projeto tem **sua própria cor** (estável, escolhida de uma paleta); ao expandir o projeto dá para trocar
+  a cor (amostras ou seletor de cor) ou *restaurar padrão*. As cores ficam salvas no banco.
 - **Notas**: checklist contínuo. Enter cria linha, Backspace em linha vazia apaga, ↑/↓ navegam.
   Linha terminando em `:` vira título de grupo, linha começando com `-` é nota livre, o resto é item com
   caixa de seleção. Na virada do dia o dia anterior é guardado (se foi editado) e os itens marcados somem.
