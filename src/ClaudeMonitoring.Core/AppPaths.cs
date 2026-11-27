@@ -1,0 +1,45 @@
+namespace ClaudeMonitoring.Core;
+
+/// <summary>Well-known file locations used by the app.</summary>
+public static class AppPaths
+{
+    public const string AppName = "Claude Monitoring";
+
+    public static string DataDir { get; set; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ClaudeMonitoring");
+
+    public static string DatabasePath => Path.Combine(DataDir, "usage.sqlite");
+    public static string SettingsPath => Path.Combine(DataDir, "settings.json");
+    public static string TokensDir => Path.Combine(DataDir, "tokens");
+    public static string EventsDir => Path.Combine(DataDir, "events");
+    public static string LogPath => Path.Combine(DataDir, "app.log");
+
+    /// <summary>Default Claude Code configuration directory (honours CLAUDE_CONFIG_DIR).</summary>
+    public static string DefaultClaudeConfigDir
+    {
+        get
+        {
+            var env = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR");
+            if (!string.IsNullOrWhiteSpace(env)) return env;
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude");
+        }
+    }
+
+    public static string EnsureDataDir()
+    {
+        Directory.CreateDirectory(DataDir);
+        return DataDir;
+    }
+
+    /// <summary>Events file for an account; the label is sanitised to a safe file name.</summary>
+    public static string EventsFileFor(string accountLabel) =>
+        Path.Combine(EventsDir, SafeFileName(accountLabel) + ".jsonl");
+
+    public static string SafeFileName(string name)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var chars = name.Trim().Select(c => invalid.Contains(c) || char.IsWhiteSpace(c) ? '_' : c).ToArray();
+        var s = new string(chars);
+        return string.IsNullOrEmpty(s) ? "default" : s;
+    }
+}
