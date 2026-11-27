@@ -75,6 +75,7 @@ public partial class App
     partial void OnExitingCore()
     {
         OnFeaturesExiting();
+        FlushNotes();
         try
         {
             _hours?.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(3));
