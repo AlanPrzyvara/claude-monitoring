@@ -1,0 +1,23 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="ARM64" />
+  </Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/ClaudeMonitoring.App/ClaudeMonitoring.App.csproj" />
+    <Project Path="src/ClaudeMonitoring.Core/ClaudeMonitoring.Core.csproj">
+      <Platform Solution="*|x64" Project="Any CPU" />
+      <Platform Solution="*|ARM64" Project="Any CPU" />
+    </Project>
+    <Project Path="src/ClaudeMonitoring.Hook/ClaudeMonitoring.Hook.csproj">
+      <Platform Solution="*|x64" Project="Any CPU" />
+      <Platform Solution="*|ARM64" Project="Any CPU" />
+    </Project>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ClaudeMonitoring.Core.Tests/ClaudeMonitoring.Core.Tests.csproj">
+      <Platform Solution="*|x64" Project="Any CPU" />
+      <Platform Solution="*|ARM64" Project="Any CPU" />
+    </Project>
+  </Folder>
+</Solution>

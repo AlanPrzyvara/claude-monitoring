@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Company>Claude Monitoring</Company>
+    <Product>Claude Monitoring</Product>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>
