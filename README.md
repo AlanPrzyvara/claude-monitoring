@@ -33,11 +33,42 @@ de macOS "Uso Claude" (nenhum código foi copiado).
 </table>
 
 <p align="center">
+  <img src="docs/screenshots/dashboard.png" alt="Painel, Visão geral" width="760">
+</p>
+<p align="center"><em>Painel › Visão geral: cartões grandes por conta e histórico de uso.</em></p>
+
+<p align="center">
+  <img src="docs/screenshots/spreadsheet.png" alt="Painel, Planilha de notas" width="760">
+</p>
+<p align="center"><em>Painel › Planilha: todas as anotações do mês com duração e tipo (Normal / Extra / Extra noturno), totais e exportação.</em></p>
+
+<table>
+  <tr>
+    <td align="center" valign="top"><img src="docs/screenshots/quicknote.png" alt="Nota rápida" width="420"><br><em>Nota rápida (Win + J): já vem com o texto selecionado no app em uso.</em></td>
+    <td align="center" valign="top"><img src="docs/screenshots/shortcuts.png" alt="Configurações, seção Atalhos" width="340"><br><em>Configurações › Atalhos: grave outra combinação ou desative.</em></td>
+  </tr>
+</table>
+
+<p align="center">
   <img src="docs/screenshots/tray.png" alt="Ícone da bandeja em barra escura e clara" width="388">
 </p>
 <p align="center"><em>Ícone da bandeja: % da sessão na cor do limite e barrinha da semana, legível em barra escura ou clara.</em></p>
 
 <sub>Capturas feitas em modo de demonstração (<code>CLAUDE_MONITORING_DEMO=1</code>) com dados de exemplo.</sub>
+
+## Instalação
+
+Baixe **`ClaudeMonitoring.App-win-Setup.exe`** da [última release](https://github.com/AlanPrzyvara/claude-monitoring/releases/latest)
+e execute. Não precisa de administrador: o app é instalado em `%LOCALAPPDATA%\ClaudeMonitoring.App`, com atalhos no
+Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
+
+- **Atualizações automáticas**: o app procura novas versões nas releases do GitHub ao iniciar e a cada 6 horas,
+  baixa em segundo plano e mostra **Atualizar** no topo da janela (ou em *Configurações › Sobre*). Isso só funciona
+  quando o repositório for público; até lá a verificação falha em silêncio.
+- **Desinstalar**: Configurações do Windows › Aplicativos › Claude Monitoring. A desinstalação remove os hooks do
+  Claude Code instalados pelo app e o "Iniciar com o Windows", mas **mantém seus dados** em
+  `%LOCALAPPDATA%\ClaudeMonitoring` (notas, horas, configurações). Para apagar tudo, remova essa pasta depois.
+- Também há um `ClaudeMonitoring.App-win-Portable.zip` (sem instalador e sem atualização automática).
 
 ## Funcionalidades
 
@@ -65,6 +96,20 @@ de macOS "Uso Claude" (nenhum código foi copiado).
   Iniciar com o Windows, Notificação de teste, Sair. Fechar a janela só a esconde.
 - **Notificações** ao chegar em 80% (sessão ou semana), uma vez por janela de uso, sugerindo outra conta com
   folga; e um aviso quando a janela renova.
+- **Nota rápida com atalho global** — padrão **Win + J** (mude em *Configurações › Atalhos*): copia o texto selecionado
+  no app em primeiro plano (simula Ctrl+C e depois devolve o que estava na área de transferência; sem seleção, usa o
+  texto da área de transferência) e abre uma janelinha para salvar nas notas de hoje, com duração (`hh:mm`, opcional)
+  e tipo (Normal / Extra / Extra noturno). Enter salva, Shift+Enter quebra linha, Esc cancela. Se a combinação já
+  estiver em uso pelo Windows ou por outro app, o app avisa e você escolhe outra. Também dá para definir um atalho
+  para mostrar/ocultar a janela.
+- **Painel** (botão ↗ no topo da janela ou *Abrir painel* na bandeja): janela grande e redimensionável com menu
+  lateral — **Visão geral** (cartões das contas e gráfico do histórico de uso de 24 h / 7 / 30 dias), **Horas**,
+  **Notas**, **Planilha** e **Configurações**. Lembra tamanho e posição.
+- **Planilha de notas**: toda anotação (checklist e nota rápida) vira uma linha com Data, Grupo, Anotação, Duração e
+  Tipo. Visões *Hoje* e *Mês* (‹ mês ›), edição direto na tabela (duração aceita `2:30`, `02:30`, `150` minutos ou
+  `1h30`), o tipo alterna com um clique (Normal → Extra → Extra noturno), adicionar e excluir linhas e totais do
+  período (total, Extra, Extra noturno). **Exportar**: mês inteiro ou só os extras, em **PDF** (relatório A4) ou
+  **XLSX** (datas e durações como valores do Excel, cabeçalho fixo e linha de totais com fórmulas).
 - **Várias contas** (Claude Code em pastas diferentes e/ou login pelo navegador).
 - **Instância única**: abrir o app de novo só traz a janela existente.
 - **Iniciar com o Windows** (chave `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
@@ -81,14 +126,15 @@ de macOS "Uso Claude" (nenhum código foi copiado).
   a cor (amostras ou seletor de cor) ou *restaurar padrão*. As cores ficam salvas no banco.
 - **Notas**: checklist contínuo. Enter cria linha, Backspace em linha vazia apaga, ↑/↓ navegam.
   Linha terminando em `:` vira título de grupo, linha começando com `-` é nota livre, o resto é item com
-  caixa de seleção. Na virada do dia o dia anterior é guardado (se foi editado) e os itens marcados somem.
-  ‹ › mostram o histórico (somente leitura).
+  caixa de seleção. Na virada do dia os itens marcados saem do checklist (mas continuam na Planilha).
+  ‹ › mostram as notas de dias anteriores (somente leitura). Linhas com duração ou tipo mostram um selo.
 
 ## Como compilar e executar
 
 Requisitos: Windows 10 1809+ / Windows 11, **.NET SDK 11**, e (opcional) Visual Studio 2026 com a carga de
 trabalho de desenvolvimento para desktop/WinUI. Os pacotes NuGet (Windows App SDK 2.7, Microsoft.Data.Sqlite,
-CommunityToolkit.Mvvm, H.NotifyIcon.WinUI) são restaurados automaticamente.
+CommunityToolkit.Mvvm, H.NotifyIcon.WinUI, Velopack, ClosedXML, PDFsharp-MigraDoc 6.2 — todos MIT) são restaurados
+automaticamente.
 
 ```powershell
 # compilar tudo (x64 é a plataforma padrão da solução)
@@ -101,6 +147,20 @@ dotnet test tests/ClaudeMonitoring.Core.Tests
 dotnet run --project src/ClaudeMonitoring.App -p:Platform=x64
 # ou direto: src\ClaudeMonitoring.App\bin\Debug\net11.0-windows10.0.26100.0\win-x64\ClaudeMonitoring.exe
 ```
+
+### Gerar uma release (instalador)
+
+Requer o CLI do Velopack: `dotnet tool install -g vpk`.
+
+```powershell
+./scripts/release.ps1 -Version 0.2.0
+```
+
+O script publica o app (Release, win-x64, self-contained) e roda `vpk pack` com o id **`ClaudeMonitoring.App`**
+(não use `ClaudeMonitoring`: o Velopack instala em `%LOCALAPPDATA%\<id>` e apaga essa pasta ao desinstalar, e os
+dados ficam em `%LOCALAPPDATA%\ClaudeMonitoring`). A saída fica em `releases/` (ignorada pelo git). Crie a release
+`vX.Y.Z` no GitHub e envie **todos** os arquivos de `releases/`: o `Setup.exe`, o(s) `.nupkg`, `releases.win.json`,
+`RELEASES`, `assets.win.json` e o zip portátil — o atualizador precisa deles.
 
 No Visual Studio: abra `ClaudeMonitoring.slnx`, escolha a plataforma **x64**, defina
 `ClaudeMonitoring.App` como projeto de inicialização e pressione F5.
