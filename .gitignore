@@ -49,3 +49,5 @@ Desktop.ini
 *.sqlite-*
 .credentials.json
 *.env
+
+dist/
