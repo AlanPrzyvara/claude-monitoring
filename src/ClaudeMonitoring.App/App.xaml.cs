@@ -41,6 +41,9 @@ public partial class App : Application
 
     /// <summary>Auto-update (Velopack/GitHub); inactive outside an installed copy.</summary>
     public UpdateService? Updates { get; private set; }
+
+    /// <summary>Google Sheets sync (null when the notes database is unavailable).</summary>
+    public SheetsService? Sheets { get; private set; }
     public DispatcherQueue Dispatcher => _dispatcher!;
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -84,6 +87,11 @@ public partial class App : Application
         OnServicesStarting();
         StartShortcuts();
         StartUpdates();
+        if (NotesStore is { } notes)
+        {
+            Sheets = new SheetsService(notes, Settings);
+            Sheets.Start();
+        }
 
         if (Settings.WindowVisible) _window.ShowWindow(activate: true);
         _tray.SetWindowVisible(_window.IsShown);
@@ -213,6 +221,7 @@ public partial class App : Application
         _usageClient?.Dispose();
         _oauth?.Dispose();
         StopShortcuts();
+        Sheets?.Dispose();
         Updates?.ApplyOnExit();
         Updates?.Dispose();
         _tray?.Dispose();

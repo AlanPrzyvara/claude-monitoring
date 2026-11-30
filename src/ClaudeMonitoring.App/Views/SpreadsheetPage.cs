@@ -33,6 +33,7 @@ public sealed partial class SpreadsheetPage : UserControl
     private readonly StackPanel _totals = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly TextBlock _status = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly List<ToggleButton> _mode;
+    private readonly Button _sync = new() { Padding = new Thickness(0), CornerRadius = new CornerRadius(11), VerticalAlignment = VerticalAlignment.Center };
     private bool _monthMode = true;
     private DateTime _month = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     private List<NoteLine> _shown = [];
@@ -146,7 +147,10 @@ public sealed partial class SpreadsheetPage : UserControl
         var footer = new Grid { ColumnSpacing = 12 };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        footer.Children.Add(_status);
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+        left.Children.Add(_sync);
+        left.Children.Add(_status);
+        footer.Children.Add(left);
         Grid.SetColumn(_totals, 1);
         footer.Children.Add(_totals);
         Grid.SetRow(footer, 2);
@@ -159,6 +163,14 @@ public sealed partial class SpreadsheetPage : UserControl
             DispatcherQueue.TryEnqueue(Reload);
         };
         Loaded += (_, _) => Reload();
+        _sync.Style = Theme.Style("SubtleButtonStyle");
+        _sync.Click += async (_, _) =>
+        {
+            if (App.Current?.Sheets is { IsConfigured: true } s) await s.SyncAsync(manual: true);
+            else App.Current?.OpenSettingsWindow("sheets");
+        };
+        if (App.Current?.Sheets is { } sheets) sheets.StatusChanged += () => DispatcherQueue.TryEnqueue(PaintSync);
+        PaintSync();
     }
 
     private static Grid RowGrid()
@@ -476,6 +488,29 @@ public sealed partial class SpreadsheetPage : UserControl
             _status.Text = "Falha ao exportar: " + ex.Message;
             _status.Foreground = Theme.Warning;
         }
+    }
+
+    /// <summary>Google Sheets indicator (synced / pending / error); hidden when the sync is off.</summary>
+    private void PaintSync()
+    {
+        var s = App.Current?.Sheets;
+        if (s is null || !s.IsActive)
+        {
+            _sync.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _sync.Visibility = Visibility.Visible;
+        var (text, kind) = s.Summary();
+        var (bg, fg, glyph) = kind switch
+        {
+            "error" => (Theme.WarningSoft, Theme.Warning, "\uE7BA"),
+            "pending" => (Theme.Get<Brush>("ControlFillBrush"), Theme.TextSecondary, "\uE895"),
+            _ => (Theme.Get<Brush>("ControlFillBrush"), Theme.Success, "\uE73E"),
+        };
+        var chip = Theme.Chip("Sheets · " + (text.Length > 48 ? text[..48] + "…" : text), bg, fg, glyph);
+        chip.Padding = new Thickness(9, 3, 10, 4);
+        _sync.Content = chip;
+        ToolTipService.SetToolTip(_sync, (s.LastError ?? s.Warning ?? text) + "\nClique para sincronizar agora.");
     }
 
     private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpper(s[0], PtBr) + s[1..];
