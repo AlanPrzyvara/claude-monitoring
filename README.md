@@ -110,6 +110,8 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   `1h30`), o tipo alterna com um clique (Normal → Extra → Extra noturno), adicionar e excluir linhas e totais do
   período (total, Extra, Extra noturno). **Exportar**: mês inteiro ou só os extras, em **PDF** (relatório A4) ou
   **XLSX** (datas e durações como valores do Excel, cabeçalho fixo e linha de totais com fórmulas).
+- **Sincronização com Google Sheets** (opcional): as notas da Planilha vão e voltam de uma planilha do Google com uma
+  aba por mês — veja [Sincronização com Google Sheets](#sincronização-com-google-sheets).
 - **Várias contas** (Claude Code em pastas diferentes e/ou login pelo navegador).
 - **Instância única**: abrir o app de novo só traz a janela existente.
 - **Iniciar com o Windows** (chave `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
@@ -128,6 +130,56 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   Linha terminando em `:` vira título de grupo, linha começando com `-` é nota livre, o resto é item com
   caixa de seleção. Na virada do dia os itens marcados saem do checklist (mas continuam na Planilha).
   ‹ › mostram as notas de dias anteriores (somente leitura). Linhas com duração ou tipo mostram um selo.
+
+## Sincronização com Google Sheets
+
+As notas da **Planilha** podem ser sincronizadas, nos dois sentidos, com uma planilha do Google Sheets que tenha uma
+aba por mês (ex.: `Dez26`, `Jan27`) e as colunas **Data · Colaborador · Projeto · Nome da task · Link da task ·
+Tempo gasto**. A ligação é feita por um pequeno **Apps Script** (código em
+[`integrations/google-sheets/Code.gs`](integrations/google-sheets/Code.gs)) publicado como App da Web na própria
+planilha — o app não precisa da sua senha do Google.
+
+### Configurar
+
+1. No app: *Configurações › Google Sheets* › **Copiar script** (o script já vem com um token secreto gerado para você).
+2. Na planilha: **Extensões › Apps Script**, apague o conteúdo de `Code.gs`, cole o script e salve.
+3. **Implantar › Nova implantação** › tipo **App da Web** › *Executar como*: **Eu** · *Quem pode acessar*:
+   **Qualquer pessoa** › **Implantar** e autorize o acesso.
+4. Copie a **URL do App da Web** (termina em `/exec`), cole no app e clique em **Testar conexão** — aparecem as abas
+   encontradas, a aba mais recente e se o cabeçalho foi reconhecido.
+5. Ative a sincronização. Ela roda ~2 s depois de cada mudança nas notas, a cada 60 s e em **Sincronizar agora**;
+   sem internet, tenta de novo depois (nada se perde).
+
+> 🔒 A URL do App da Web + o token dão **acesso de escrita** à planilha. Não compartilhe; o app guarda os dois
+> criptografados (DPAPI). Se vazar, use *Gerar novo token*, cole o script de novo e crie uma nova versão da implantação.
+
+### Como as linhas viram notas
+
+| Planilha | App |
+| --- | --- |
+| linha **azul** | nota **Normal** |
+| linha **vermelha** (qualquer tom avermelhado) | **Extra** |
+| linha vermelha com `noturno` na coluna E | **Extra noturno** |
+| A — Data (linhas normais sem data herdam a data da linha de cima) | Data |
+| C — Projeto | Grupo (sem grupo, usa o projeto já preenchido na linha modelo) |
+| D — Nome da task | Anotação |
+| F — Tempo gasto (`[h]:mm`) | Duração |
+
+- Linhas de marcação (mescladas, ou com texto na coluna A, como "Até aqui já passei"), linhas modelo vazias e linhas
+  de totais são ignoradas e nunca alteradas. A coluna B não é usada, e a coluna E só é usada para o `noturno`.
+- **Notas novas vão sempre para a aba do mês mais recente** (pelo nome, ex.: `Jan27` depois de `Dez26`), na primeira
+  linha modelo vazia depois da última linha usada (ou numa linha nova acima dos totais), com a formatação do tipo.
+  Uma nota normal do mesmo dia da linha de cima fica sem data na coluna A, como na convenção da planilha; extras
+  sempre levam a data.
+- **Sincronizar a partir de** (padrão 01/12/2026): abas de meses anteriores e notas anteriores a essa data nunca são
+  lidas nem alteradas. O padrão do nome das abas (`MMMyy`) pode ser mudado (ex.: `MM-yyyy`).
+- **Conflitos**: se a mesma nota mudar no app e na planilha entre duas sincronizações, **a planilha vence**. Apagar uma
+  nota de um lado apaga do outro (se o outro lado não tiver mudado). Na primeira sincronização, notas e linhas iguais
+  (mesma data, texto e tipo) são ligadas em vez de duplicadas.
+- Cada linha ganha um identificador invisível (metadados do desenvolvedor), então mover ou inserir linhas não quebra
+  a ligação.
+
+O script tem testes em Node com uma planilha simulada (`node --test integrations/google-sheets/test/code.test.js`).
 
 ## Como compilar e executar
 
@@ -153,7 +205,7 @@ dotnet run --project src/ClaudeMonitoring.App -p:Platform=x64
 Requer o CLI do Velopack: `dotnet tool install -g vpk`.
 
 ```powershell
-./scripts/release.ps1 -Version 0.2.0
+./scripts/release.ps1 -Version 0.3.0
 ```
 
 O script publica o app (Release, win-x64, self-contained) e roda `vpk pack` com o id **`ClaudeMonitoring.App`**
@@ -216,6 +268,7 @@ Tudo em `%LOCALAPPDATA%\ClaudeMonitoring\`:
 | --- | --- |
 | `settings.json` | contas, posição/zoom da janela, preferências |
 | `usage.sqlite` | histórico de uso, horas, sessões, projetos, tokens, notas, controle de alertas |
+| `sheets.bin` | URL do App da Web + token do Google Sheets (criptografados com DPAPI) |
 | `tokens\*.bin` | tokens do login pelo navegador (criptografados com DPAPI) |
 | `events\*.jsonl` | eventos dos hooks |
 | `app.log` | log de diagnóstico (sem segredos) |
