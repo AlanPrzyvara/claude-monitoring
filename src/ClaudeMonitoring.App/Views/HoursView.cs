@@ -347,7 +347,9 @@ public sealed partial class HoursView : UserControl
         if (n == 0) return;
         var rawMax = r.Buckets.Max(b => b.TotalMs);
         var max = rawMax <= 0 ? 60 * 60000L : NiceMax(rawMax);
-        var accountOrder = _accounts().Select(a => a.Id).ToList();
+        // biggest project of the period at the bottom of every bar, same order in all bars
+        var projectOrder = r.Projects.Select(p => p.Name).ToList();
+        int Rank(string project) => projectOrder.FindIndex(p => string.Equals(p, project, StringComparison.OrdinalIgnoreCase)) is var ix && ix >= 0 ? ix : int.MaxValue;
 
         for (var i = 0; i < n; i++) _chart.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _chart.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ScaleColumnWidth) });
@@ -397,18 +399,19 @@ public sealed partial class HoursView : UserControl
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 1 };
             if (bucket.TotalMs > 0)
             {
-                // bottom-up: first account at the bottom
-                var parts = bucket.PerAccount.Where(kv => kv.Value > 0)
-                    .OrderBy(kv => accountOrder.IndexOf(kv.Key) is var ix && ix < 0 ? int.MaxValue : ix).ToList();
+                // one segment per project, in the project's colour (bottom-up: biggest project first)
+                var parts = bucket.PerProject.Where(kv => kv.Value > 0)
+                    .OrderBy(kv => Rank(kv.Key)).ThenByDescending(kv => kv.Value).ToList();
+                if (parts.Count == 0) parts = [new KeyValuePair<string, long>("", bucket.TotalMs)];
                 parts.Reverse();
                 for (var p = 0; p < parts.Count; p++)
                 {
-                    var (acc, ms) = parts[p];
+                    var (project, ms) = parts[p];
                     var top = p == 0;
                     stack.Children.Add(new Border
                     {
                         Height = Math.Max(2, (ChartHeight - 2) * ms / max - (parts.Count > 1 ? 1 : 0)),
-                        Background = StyleFor(styles, acc).Brush,
+                        Background = ProjectBrush(project),
                         CornerRadius = top ? new CornerRadius(radius, radius, 0.5, 0.5) : new CornerRadius(0.5),
                     });
                 }
@@ -464,18 +467,23 @@ public sealed partial class HoursView : UserControl
         Grid.SetColumn(total, 1);
         head.Children.Add(total);
         panel.Children.Add(head);
-        foreach (var (acc, ms) in b.PerAccount.OrderByDescending(kv => kv.Value))
+        // projects first (they are what the bar colours mean)
+        var projects = b.PerProject.Where(kv => kv.Value > 0).OrderByDescending(kv => kv.Value).ToList();
+        foreach (var (name, ms) in projects.Take(6)) panel.Children.Add(KeyValueRow(name, IntervalMath.FormatDuration(ms), ProjectBrush(name)));
+        if (projects.Count > 6)
         {
-            var (label, brush) = StyleFor(styles, acc);
-            panel.Children.Add(KeyValueRow(label, IntervalMath.FormatDuration(ms), brush));
+            var rest = projects.Skip(6).Sum(kv => kv.Value);
+            panel.Children.Add(KeyValueRow($"+{projects.Count - 6} outros", IntervalMath.FormatDuration(rest), null));
         }
-        var top = b.PerProject.OrderByDescending(kv => kv.Value).Take(4).ToList();
-        if (top.Count > 0)
+        if (b.PerAccount.Count(kv => kv.Value > 0) > 1 || _accounts().Count > 1)
         {
-            var h = Theme.Text("Projetos", "TertiaryCaptionTextStyle");
+            var h = Theme.Text("Contas", "TertiaryCaptionTextStyle");
             h.Margin = new Thickness(0, 4, 0, 0);
             panel.Children.Add(h);
-            foreach (var (name, ms) in top) panel.Children.Add(KeyValueRow(name, IntervalMath.FormatDuration(ms), ProjectBrush(name)));
+            foreach (var (acc, ms) in b.PerAccount.Where(kv => kv.Value > 0).OrderByDescending(kv => kv.Value))
+            {
+                panel.Children.Add(KeyValueRow(StyleFor(styles, acc).Label, IntervalMath.FormatDuration(ms), null));
+            }
         }
         if (!_period.HourlyBuckets && b.TotalMs > 0)
         {
@@ -535,10 +543,13 @@ public sealed partial class HoursView : UserControl
         if (accounts.Count < 2 && _hiddenAccounts.Count == 0) return;
         foreach (var a in accounts)
         {
-            var (label, brush) = StyleFor(styles, a.Id);
+            var (label, _) = StyleFor(styles, a.Id);
             var hidden = _hiddenAccounts.Contains(a.Id);
             var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
-            content.Children.Add(new Ellipse { Width = 7, Height = 7, Fill = brush, VerticalAlignment = VerticalAlignment.Center });
+            // the bars are coloured by project, so the account filter shows a check instead of a colour dot
+            var check = Theme.Icon(hidden ? "" : "", 9, Theme.TextSecondary);
+            check.VerticalAlignment = VerticalAlignment.Center;
+            content.Children.Add(check);
             var text = Theme.Text(label, "CaptionTextStyle");
             text.Foreground = Theme.TextPrimary;
             text.MaxWidth = 90;
