@@ -18,9 +18,14 @@ de macOS "Uso Claude" (nenhum código foi copiado).
 </p>
 <p align="center"><em>Janela flutuante: um cartão por conta, com sessão e semana; a conta com mais folga aparece como recomendada.</em></p>
 
+<p align="center">
+  <img src="docs/screenshots/compact.png" alt="Modo compacto: só os anéis" width="331">
+</p>
+<p align="center"><em>Modo compacto: só os anéis, para ocupar o mínimo de espaço na tela.</em></p>
+
 <table>
   <tr>
-    <td align="center" valign="top"><img src="docs/screenshots/hours.png" alt="Gaveta Horas" width="300"><br><em>Gaveta "Horas": total do período, gráfico por conta e projetos com cor própria.</em></td>
+    <td align="center" valign="top"><img src="docs/screenshots/hours.png" alt="Gaveta Horas" width="300"><br><em>Gaveta "Horas": total do período, gráfico com cada projeto na sua cor.</em></td>
     <td align="center" valign="top"><img src="docs/screenshots/notes.png" alt="Gaveta Notas" width="300"><br><em>Gaveta "Notas": checklist diário com grupos e notas livres.</em></td>
   </tr>
 </table>
@@ -78,10 +83,13 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   - Cores: verde abaixo de 50%, amarelo de 50% a 80%, vermelho acima de 80%.
   - Com mais de uma conta, a **conta recomendada** (a com mais folga) ganha destaque e o selo "recomendada".
   - Sem conexão, os últimos números continuam visíveis (anéis esmaecidos e aviso "sem conexão").
-  - Botões no topo: atualizar, configurações, fixar por cima das outras janelas (alfinete) e abrir a gaveta
-    de horas e notas. **Ctrl + roda do mouse** muda o zoom (0,8× a 2,5×).
+  - Botões no topo: atualizar, painel, configurações, fixar por cima das outras janelas (alfinete), abrir a gaveta
+    de horas e notas, **modo compacto** (só os anéis, bem pequeno) e **minimizar** (esconde na bandeja; volta pelo
+    ícone da bandeja ou pelo atalho de mostrar/ocultar).
+  - **Tamanho ajustável** de 60% a 250%: em *Configurações › Aparência › Tamanho da janela* ou com
+    **Ctrl + roda do mouse** sobre a janela.
   - Clique no fundo atualiza tudo (no máximo a cada 10 s); clique num cartão atualiza (a cada 5 s).
-  - Posição, zoom e fixação são lembrados.
+  - Posição, tamanho, modo compacto e fixação são lembrados.
 - **Aparência personalizável** (engrenagem › *Aparência*), aplicada na hora:
   - Fundo **Acrílico** (desfoque), **Transparente** (vê-se o que está atrás, sem desfoque), **Mica** ou **Sólido**;
     opacidade do fundo e cor do fundo (predefinições ou seletor de cor).
@@ -114,13 +122,13 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   aba por mês — veja [Sincronização com Google Sheets](#sincronização-com-google-sheets).
 - **Várias contas** (Claude Code em pastas diferentes e/ou login pelo navegador).
 - **Instância única**: abrir o app de novo só traz a janela existente.
-- **Iniciar com o Windows** (chave `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+- **Iniciar com o Windows**: em *Configurações › Geral* ou no menu da bandeja (chave `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). Na mesma aba dá para ligar/desligar os avisos de uso.
 - Atualização a cada 150 s em segundo plano (`PeriodicTimer`, sem loops ocupados).
 
 ### Gaveta "Horas · Notas"
 
 - **Horas**: períodos Dia / Semana / Mês / Personalizado com navegação ‹ ›, total grande ("5h 47min", e média
-  por dia no personalizado), gráfico de barras empilhadas por conta (por hora no dia, por dia nos demais) com
+  por dia no personalizado), gráfico de barras empilhadas por projeto, cada parte na cor do projeto (por hora no dia, por dia nos demais) com
   dica ao passar o mouse; no dia, clique em colunas para somar a seleção; nas outras vistas, clique numa barra
   para abrir aquele dia. Legenda clicável filtra contas; filtro por projeto; lista de projetos com total, que
   expande para as sessões (título, início, duração). A dica do projeto mostra tokens (entrada/saída/cache).
