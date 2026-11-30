@@ -43,6 +43,9 @@ public sealed class AppSettings
     public double? WindowY { get; set; }
     public double Zoom { get; set; } = 1.0;
     public bool Pinned { get; set; } = true;
+
+    /// <summary>Floating window shows only the rings (no header text, cards or drawer).</summary>
+    public bool Compact { get; set; }
     public bool DrawerOpen { get; set; }
     public string DrawerTab { get; set; } = "hours";
     public bool NotificationsEnabled { get; set; } = true;
@@ -54,7 +57,7 @@ public sealed class AppSettings
     /// <summary>Dashboard window bounds (physical pixels), null = default.</summary>
     public int[]? DashboardBounds { get; set; }
 
-    public const double MinZoom = 0.8;
+    public const double MinZoom = 0.6;
     public const double MaxZoom = 2.5;
 
     public static AppSettings CreateDefault() => new()

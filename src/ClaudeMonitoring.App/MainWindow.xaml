@@ -8,6 +8,11 @@
     Title="Claude Monitoring">
 
     <Grid x:Name="RootGrid" Background="Transparent" RequestedTheme="Dark">
+        <Grid.Resources>
+            <Style x:Key="HeaderIconButtonStyle" TargetType="Button" BasedOn="{StaticResource IconButtonStyle}">
+                <Setter Property="Width" Value="26" />
+            </Style>
+        </Grid.Resources>
         <!-- Fixed-size Viewbox (content size x zoom): the window animates around it without distorting it. -->
         <Viewbox x:Name="ZoomBox" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Top">
             <Grid x:Name="ContentRoot">
@@ -25,13 +30,14 @@
                         <FontIcon Glyph="&#xEDAD;" FontFamily="{StaticResource IconFont}" FontSize="13" Foreground="#FF3A1A0E" />
                     </Border>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                        <TextBlock Text="Uso Claude" Style="{StaticResource TitleTextStyle}" />
+                        <TextBlock Text="Uso Claude" Style="{StaticResource TitleTextStyle}" TextTrimming="CharacterEllipsis" />
                         <StackPanel Orientation="Horizontal" Spacing="5">
                             <Ellipse x:Name="StatusDot" Width="6" Height="6" VerticalAlignment="Center" Margin="0,1,0,0" Fill="{StaticResource TextTertiaryBrush}" />
-                            <TextBlock x:Name="UpdatedText" Text="{x:Bind ViewModel.LastUpdatedText, Mode=OneWay}" Style="{StaticResource TertiaryCaptionTextStyle}" />
+                            <TextBlock x:Name="UpdatedText" Text="{x:Bind ViewModel.LastUpdatedText, Mode=OneWay}" Style="{StaticResource TertiaryCaptionTextStyle}"
+                                       TextTrimming="CharacterEllipsis" />
                         </StackPanel>
                     </StackPanel>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
                         <Button x:Name="UpdateButton" Visibility="Collapsed" Click="OnUpdateClick" Style="{StaticResource SubtleButtonStyle}"
                                 Padding="8,3,9,4" Margin="0,0,4,0" CornerRadius="11" Background="{StaticResource AccentSoftBrush}"
                                 Foreground="{StaticResource AccentTextBrush}" AutomationProperties.Name="Atualizar">
@@ -40,7 +46,7 @@
                                 <TextBlock Text="Atualizar" FontSize="11" FontWeight="SemiBold" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="RefreshButton" Style="{StaticResource IconButtonStyle}" Click="OnRefreshClick"
+                        <Button x:Name="RefreshButton" Style="{StaticResource HeaderIconButtonStyle}" Click="OnRefreshClick"
                                 ToolTipService.ToolTip="Atualizar agora" AutomationProperties.Name="Atualizar agora">
                             <FontIcon x:Name="RefreshIcon" Glyph="&#xE72C;" FontSize="12" RenderTransformOrigin="0.5,0.5">
                                 <FontIcon.RenderTransform>
@@ -48,28 +54,87 @@
                                 </FontIcon.RenderTransform>
                             </FontIcon>
                         </Button>
-                        <Button x:Name="DashboardButton" Style="{StaticResource IconButtonStyle}" Click="OnDashboardClick"
+                        <Button x:Name="DashboardButton" Style="{StaticResource HeaderIconButtonStyle}" Click="OnDashboardClick"
                                 ToolTipService.ToolTip="Abrir painel" AutomationProperties.Name="Abrir painel">
                             <FontIcon Glyph="&#xE8A7;" FontSize="13" />
                         </Button>
-                        <Button x:Name="SettingsButton" Style="{StaticResource IconButtonStyle}" Click="OnSettingsClick"
+                        <Button x:Name="SettingsButton" Style="{StaticResource HeaderIconButtonStyle}" Click="OnSettingsClick"
                                 ToolTipService.ToolTip="Configurações" AutomationProperties.Name="Configurações">
                             <FontIcon Glyph="&#xE713;" FontSize="13" />
                         </Button>
-                        <Button x:Name="PinButton" Style="{StaticResource IconButtonStyle}" Click="OnPinClick" AutomationProperties.Name="Fixar no topo">
+                        <Button x:Name="PinButton" Style="{StaticResource HeaderIconButtonStyle}" Click="OnPinClick" AutomationProperties.Name="Fixar no topo">
                             <Grid>
                                 <!-- pinned = filled head (E842) under the outline pin (E718, keeps the needle) -->
                                 <FontIcon x:Name="PinFill" Glyph="&#xE842;" FontSize="13" Visibility="Collapsed" />
                                 <FontIcon x:Name="PinIcon" Glyph="&#xE718;" FontSize="13" />
                             </Grid>
                         </Button>
-                        <Button x:Name="DrawerToggle" Style="{StaticResource IconButtonStyle}" Click="OnDrawerToggleClick"
+                        <Button x:Name="DrawerToggle" Style="{StaticResource HeaderIconButtonStyle}" Click="OnDrawerToggleClick"
                                 ToolTipService.ToolTip="Horas e notas" AutomationProperties.Name="Horas e notas">
                             <FontIcon Glyph="&#xE70D;" FontSize="12" RenderTransformOrigin="0.5,0.5">
                                 <FontIcon.RenderTransform>
                                     <RotateTransform x:Name="ChevronRotation" />
                                 </FontIcon.RenderTransform>
                             </FontIcon>
+                        </Button>
+                        <Button x:Name="CompactButton" Style="{StaticResource HeaderIconButtonStyle}" Click="OnCompactClick"
+                                ToolTipService.ToolTip="Modo compacto (só os anéis)" AutomationProperties.Name="Modo compacto">
+                            <FontIcon Glyph="&#xE73F;" FontSize="12" />
+                        </Button>
+                        <Button x:Name="MinimizeButton" Style="{StaticResource HeaderIconButtonStyle}" Click="OnMinimizeClick"
+                                ToolTipService.ToolTip="Minimizar para a bandeja" AutomationProperties.Name="Minimizar">
+                            <FontIcon Glyph="&#xE921;" FontSize="11" />
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Compact mode: just the rings + restore/minimize -->
+                <Grid x:Name="CompactRow" Visibility="Collapsed" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ItemsControl x:Name="CompactList" ItemsSource="{x:Bind ViewModel.Accounts}" IsTabStop="False" VerticalAlignment="Center">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="14" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AccountCardViewModel">
+                                <Border Tag="{x:Bind Id}" Background="Transparent" ToolTipService.ToolTip="{x:Bind Label, Mode=OneWay}">
+                                    <Grid>
+                                        <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind RingsVisibility, Mode=OneWay}">
+                                            <StackPanel Spacing="3" ToolTipService.ToolTip="{x:Bind SessionReset, Mode=OneWay}">
+                                                <Viewbox Width="44" Height="44">
+                                                    <controls:UsageRing Percent="{x:Bind SessionPercent, Mode=OneWay}" Dimmed="{x:Bind IsStale, Mode=OneWay}" />
+                                                </Viewbox>
+                                                <TextBlock Text="Sessão" FontSize="10" HorizontalAlignment="Center" Foreground="{StaticResource TextTertiaryBrush}" />
+                                            </StackPanel>
+                                            <StackPanel Spacing="3" ToolTipService.ToolTip="{x:Bind WeeklyReset, Mode=OneWay}">
+                                                <Viewbox Width="44" Height="44">
+                                                    <controls:UsageRing Percent="{x:Bind WeeklyPercent, Mode=OneWay}" Dimmed="{x:Bind IsStale, Mode=OneWay}" />
+                                                </Viewbox>
+                                                <TextBlock Text="Semana" FontSize="10" HorizontalAlignment="Center" Foreground="{StaticResource TextTertiaryBrush}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <FontIcon Glyph="{x:Bind StatusGlyph, Mode=OneWay}" FontFamily="{StaticResource IconFont}" FontSize="18"
+                                                  Foreground="{x:Bind StatusBrush, Mode=OneWay}" Margin="12,0"
+                                                  Visibility="{x:Bind StatusVisibility, Mode=OneWay}"
+                                                  ToolTipService.ToolTip="{x:Bind StatusText, Mode=OneWay}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                        <Button Style="{StaticResource HeaderIconButtonStyle}" Click="OnCompactClick"
+                                ToolTipService.ToolTip="Voltar ao tamanho normal" AutomationProperties.Name="Sair do modo compacto">
+                            <FontIcon Glyph="&#xE740;" FontSize="12" />
+                        </Button>
+                        <Button Style="{StaticResource HeaderIconButtonStyle}" Click="OnMinimizeClick"
+                                ToolTipService.ToolTip="Minimizar para a bandeja" AutomationProperties.Name="Minimizar">
+                            <FontIcon Glyph="&#xE921;" FontSize="11" />
                         </Button>
                     </StackPanel>
                 </Grid>

@@ -115,6 +115,7 @@ public sealed partial class MainWindow : Window
 
         UpdatePinVisual();
         UpdateStatusDot();
+        ApplyCompact();
         Closed += (_, _) =>
         {
             _captionTimer.Stop();
@@ -161,13 +162,44 @@ public sealed partial class MainWindow : Window
         ZoomBox.Opacity = a.ContentOpacity;
         AccentGlow.Visibility = a.AccentEffects ? Visibility.Visible : Visibility.Collapsed;
         ViewModel.AccentEffects = a.AccentEffects;
+        ResizeToContent(); // the window size (zoom) is edited from the same settings page
     }
 
     public void SetDrawerViews(UIElement hours, UIElement notes)
     {
         _hoursView = hours;
         _notesView = notes;
-        if (_settings.DrawerOpen) OpenDrawer(_settings.DrawerTab);
+        if (_settings.DrawerOpen && !_settings.Compact) OpenDrawer(_settings.DrawerTab);
+    }
+
+    // ---------- compact mode / minimize ----------
+
+    private void OnCompactClick(object sender, RoutedEventArgs e)
+    {
+        _settings.Compact = !_settings.Compact;
+        _saveSettings();
+        ApplyCompact();
+    }
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e) => HideWindow();
+
+    /// <summary>Compact = only the rings and two buttons; the drawer keeps its open/closed setting for later.</summary>
+    private void ApplyCompact()
+    {
+        var compact = _settings.Compact;
+        HeaderGrid.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        CardsList.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        CompactRow.Visibility = compact ? Visibility.Visible : Visibility.Collapsed;
+        ContentPanel.Width = compact ? double.NaN : 372;
+        if (compact)
+        {
+            DrawerHost.Visibility = Visibility.Collapsed;
+            DrawerContent.Content = null;
+        }
+        else if (_settings.DrawerOpen && _hoursView is not null)
+        {
+            OpenDrawer(_settings.DrawerTab);
+        }
     }
 
     // ---------- visibility ----------

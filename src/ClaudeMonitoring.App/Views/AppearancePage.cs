@@ -37,6 +37,8 @@ public sealed partial class AppearancePage : UserControl
     private readonly Slider _background = NewSlider(0, 100);
     private readonly Slider _cards = NewSlider(0, 100);
     private readonly Slider _content = NewSlider((int)(AppearanceSettings.MinContentOpacity * 100), 100);
+    private readonly Slider _zoom = NewSlider((int)(AppSettings.MinZoom * 100), (int)(AppSettings.MaxZoom * 100));
+    private readonly TextBlock _zoomValue = ValueText();
     private readonly TextBlock _backgroundValue = ValueText();
     private readonly TextBlock _cardsValue = ValueText();
     private readonly TextBlock _contentValue = ValueText();
@@ -53,6 +55,15 @@ public sealed partial class AppearancePage : UserControl
         _app = app;
         var root = new StackPanel { Spacing = 12 };
         root.Children.Add(AccountsWindow.Note("Ajuste o visual da janela flutuante. As mudanças aparecem na hora."));
+
+        // ---- size ----
+        root.Children.Add(AccountsWindow.Header("Tamanho"));
+        var sz = new StackPanel { Spacing = 10 };
+        sz.Children.Add(SliderRow("Tamanho da janela", _zoom, _zoomValue));
+        sz.Children.Add(AccountsWindow.Note("Dica: Ctrl + roda do mouse sobre a janela também ajusta o tamanho. " +
+                                            "Para ocupar ainda menos espaço, use o botão de modo compacto no topo da janela, " +
+                                            "que deixa só os anéis — e o de minimizar, que esconde a janela na bandeja."));
+        root.Children.Add(Theme.Card(sz, new Thickness(16, 14, 16, 16)));
 
         // ---- background ----
         root.Children.Add(AccountsWindow.Header("Fundo"));
@@ -112,11 +123,15 @@ public sealed partial class AppearancePage : UserControl
         reset.Click += (_, _) =>
         {
             A.ResetToDefaults();
+            _app.Settings.Zoom = 1.0;
             Load();
             Changed();
         };
         root.Children.Add(reset);
 
+        _zoom.StepFrequency = 5;
+        _zoom.SmallChange = 5;
+        _zoom.ValueChanged += (_, e) => SliderChanged(() => _app.Settings.Zoom = Math.Clamp(e.NewValue / 100, AppSettings.MinZoom, AppSettings.MaxZoom));
         _background.ValueChanged += (_, e) => SliderChanged(() => A.BackgroundOpacity = e.NewValue / 100);
         _cards.ValueChanged += (_, e) => SliderChanged(() => A.CardOpacity = e.NewValue / 100);
         _content.ValueChanged += (_, e) => SliderChanged(() => A.ContentOpacity = e.NewValue / 100);
@@ -202,6 +217,7 @@ public sealed partial class AppearancePage : UserControl
         try
         {
             var a = A;
+            _zoom.Value = Math.Round(_app.Settings.Zoom * 100);
             Theme.Select(_modes, Math.Max(0, Array.IndexOf(AppearanceSettings.Backdrops, a.Backdrop)));
             _background.Value = Math.Round(a.BackgroundOpacity * 100);
             _cards.Value = Math.Round(a.CardOpacity * 100);
@@ -220,6 +236,7 @@ public sealed partial class AppearancePage : UserControl
     private void UpdateLabels()
     {
         var a = A;
+        _zoomValue.Text = $"{_zoom.Value:0}%";
         _backgroundValue.Text = $"{_background.Value:0}%";
         _cardsValue.Text = $"{_cards.Value:0}%";
         _contentValue.Text = $"{_content.Value:0}%";
