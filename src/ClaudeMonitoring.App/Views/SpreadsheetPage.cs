@@ -27,7 +27,13 @@ public sealed partial class SpreadsheetPage : UserControl
 
     private readonly NotesStore _store;
     private readonly Func<IntPtr> _ownerHwnd;
-    private readonly StackPanel _rows = new() { Spacing = 1 };
+    // Virtualised: only the rows on screen exist. Building every row of a month (3 text boxes each) on each reload
+    // cost ~40 MB and seconds of CPU per reload with ~180 notes, and WinUI did not give that memory back.
+    private readonly ItemsRepeater _rows = new() { Layout = new StackLayout { Spacing = 1 } };
+    private readonly StackPanel _empty = new() { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 40, 0, 40) };
+    private readonly TextBlock _emptyText = Theme.Text("", "CaptionTextStyle");
+    private readonly Dictionary<NoteLine, int> _index = new(ReferenceEqualityComparer.Instance);
+    private string? _shownKey;
     private readonly TextBlock _period = new() { VerticalAlignment = VerticalAlignment.Center, MinWidth = 150, TextAlignment = TextAlignment.Center };
     private readonly StackPanel _monthNav = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
     private readonly StackPanel _totals = new() { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
@@ -136,7 +142,14 @@ public sealed partial class SpreadsheetPage : UserControl
             BorderThickness = new Thickness(0, 0, 0, 1),
         };
         table.Children.Add(headerHost);
-        var scroller = new ScrollViewer { Content = _rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 4, 0, 4) };
+        _rows.ItemTemplate = new RowFactory(this);
+        _empty.Children.Add(Theme.Icon("", 22, Theme.TextTertiary));
+        _empty.Children.Add(_emptyText);
+        _empty.Visibility = Visibility.Collapsed;
+        var rowsHost = new Grid();
+        rowsHost.Children.Add(_rows);
+        rowsHost.Children.Add(_empty);
+        var scroller = new ScrollViewer { Content = rowsHost, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 4, 0, 4) };
         Grid.SetRow(scroller, 1);
         table.Children.Add(scroller);
         var tableCard = Theme.Card(table, new Thickness(6, 2, 6, 4));
@@ -160,7 +173,7 @@ public sealed partial class SpreadsheetPage : UserControl
         _store.Changed += source =>
         {
             if (ReferenceEquals(source, this)) return;
-            DispatcherQueue.TryEnqueue(Reload);
+            DispatcherQueue.TryEnqueue(() => Reload(force: false));
         };
         Loaded += (_, _) => Reload();
         _sync.Style = Theme.Style("SubtleButtonStyle");
@@ -182,7 +195,10 @@ public sealed partial class SpreadsheetPage : UserControl
 
     private (DateTime From, DateTime To) Range() => _monthMode ? NoteSheet.Month(_month.Year, _month.Month) : (DateTime.Today, DateTime.Today.AddDays(1));
 
-    public void Reload()
+    public void Reload() => Reload(force: true);
+
+    /// <param name="force">rebuild even if the rows did not change (after this page's own edits)</param>
+    private void Reload(bool force)
     {
         _monthNav.Visibility = _monthMode ? Visibility.Visible : Visibility.Collapsed;
         _period.Text = Capitalize(NoteSheet.MonthTitle(_month.Year, _month.Month));
@@ -197,17 +213,61 @@ public sealed partial class SpreadsheetPage : UserControl
             Log.Error("spreadsheet load failed", ex);
             entries = [];
         }
-        _shown = NoteSheet.Rows(entries);
-        _rows.Children.Clear();
-        if (_shown.Count == 0)
-        {
-            var empty = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 40, 0, 40) };
-            empty.Children.Add(Theme.Icon("\uE80A", 22, Theme.TextTertiary));
-            empty.Children.Add(Theme.Text(_monthMode ? "Nenhuma anotação neste mês." : "Nenhuma anotação hoje.", "CaptionTextStyle"));
-            _rows.Children.Add(empty);
-        }
-        for (var i = 0; i < _shown.Count; i++) _rows.Children.Add(Row(_shown[i], i));
+        var rows = NoteSheet.Rows(entries);
+        // a sync that changed nothing in this period (or only other months) must not rebuild the table
+        var key = $"{_monthMode}|{from:yyyyMMdd}|" + string.Join("\u001f", rows.Select(RowKey));
+        if (!force && key == _shownKey) return;
+        _shownKey = key;
+        _shown = rows;
+        _index.Clear();
+        for (var i = 0; i < _shown.Count; i++) _index[_shown[i]] = i;
+        _emptyText.Text = _monthMode ? "Nenhuma anotação neste mês." : "Nenhuma anotação hoje.";
+        _empty.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        _rows.ItemsSource = _shown.Cast<object>().ToList();
         UpdateTotals();
+        ScheduleCollect();
+    }
+
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _collectTimer;
+
+    /// <summary>
+    /// The discarded rows are native XAML elements held by small managed wrappers: the .NET heap barely grows, so
+    /// the GC may not run for a long time and the native memory piles up. Collect once, a moment after rebuilds.
+    /// </summary>
+    private void ScheduleCollect()
+    {
+        if (_collectTimer is null)
+        {
+            _collectTimer = DispatcherQueue.CreateTimer();
+            _collectTimer.Interval = TimeSpan.FromSeconds(2);
+            _collectTimer.IsRepeating = false;
+            _collectTimer.Tick += (_, _) =>
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+            };
+        }
+        _collectTimer.Stop();
+        _collectTimer.Start();
+    }
+
+    private static string RowKey(NoteLine l) =>
+        $"{l.Id}\u001e{l.Date}\u001e{l.Text}\u001e{l.DurationMinutes}\u001e{(int)l.Extra}\u001e{l.Checked}\u001e{l.Group}\u001e{(int)l.Kind}";
+
+    /// <summary>Builds a row only when the repeater brings it on screen.</summary>
+    private sealed partial class RowFactory(SpreadsheetPage page) : IElementFactory
+    {
+        public UIElement GetElement(ElementFactoryGetArgs args)
+        {
+            var line = (NoteLine)args.Data;
+            return page.Row(line, page._index.TryGetValue(line, out var i) ? i : 0);
+        }
+
+        public void RecycleElement(ElementFactoryRecycleArgs args)
+        {
+            // rows are rebuilt on demand; the old element is simply dropped
+        }
     }
 
     private void UpdateTotals()
@@ -247,29 +307,26 @@ public sealed partial class SpreadsheetPage : UserControl
         {
             var check = Theme.Icon("\uE73E", 11, Theme.Success);
             check.VerticalAlignment = VerticalAlignment.Center;
-            ToolTipService.SetToolTip(check, "Marcado no checklist");
             g.Children.Add(check);
         }
 
-        var date = Cell(NotesLogic.ParseDay(line.Date).ToString("dd/MM/yyyy", PtBr), 1, g);
-        date.PlaceholderText = "dd/mm/aaaa";
-        date.LostFocus += (_, _) =>
+        Cell(NotesLogic.ParseDay(line.Date).ToString("dd/MM/yyyy", PtBr), 1, g, "dd/mm/aaaa", input =>
         {
-            if (DateTime.TryParseExact(date.Text.Trim(), ["dd/MM/yyyy", "d/M/yyyy", "dd/MM/yy", "d/M/yy", "dd/MM", "d/M"], PtBr, DateTimeStyles.None, out var d))
+            if (!DateTime.TryParseExact(input.Trim(), ["dd/MM/yyyy", "d/M/yyyy", "dd/MM/yy", "d/M/yy", "dd/MM", "d/M"], PtBr, DateTimeStyles.None, out var d))
             {
-                if (date.Text.Trim().Length <= 5) d = new DateTime(NotesLogic.ParseDay(line.Date).Year, d.Month, d.Day);
-                var key = NotesLogic.DayKey(d);
-                date.Text = d.ToString("dd/MM/yyyy", PtBr);
-                if (key == line.Date) return;
+                Invalid("Data inválida — use dd/mm/aaaa.");
+                return NotesLogic.ParseDay(line.Date).ToString("dd/MM/yyyy", PtBr);
+            }
+            if (input.Trim().Length <= 5) d = new DateTime(NotesLogic.ParseDay(line.Date).Year, d.Month, d.Day);
+            var key = NotesLogic.DayKey(d);
+            if (key != line.Date)
+            {
                 line.Date = key;
-                Commit(line, reload: true);
+                // the row moves to another position (or month): rebuild after the editor is gone
+                DispatcherQueue.TryEnqueue(() => Commit(line, reload: true));
             }
-            else
-            {
-                Invalid(date, "Data inválida — use dd/mm/aaaa.");
-                date.Text = NotesLogic.ParseDay(line.Date).ToString("dd/MM/yyyy", PtBr);
-            }
-        };
+            return d.ToString("dd/MM/yyyy", PtBr);
+        });
 
         var group = Theme.Text(line.Group ?? "", "CaptionTextStyle");
         group.VerticalAlignment = VerticalAlignment.Center;
@@ -277,49 +334,38 @@ public sealed partial class SpreadsheetPage : UserControl
         Grid.SetColumn(group, 2);
         g.Children.Add(group);
 
-        var text = Cell(line.DisplayText, 3, g);
-        text.TextWrapping = TextWrapping.Wrap;
-        text.AcceptsReturn = false;
-        text.LostFocus += (_, _) =>
+        Cell(line.DisplayText, 3, g, null, input =>
         {
-            var v = text.Text.Trim();
-            if (v.Length == 0)
-            {
-                text.Text = line.DisplayText;
-                return;
-            }
+            var v = input.Trim();
+            if (v.Length == 0) return line.DisplayText;
             var raw = line.Kind == NoteLineKind.Note ? "- " + v : v;
-            if (raw == line.Text) return;
-            line.Text = raw;
-            Commit(line);
-        };
-
-        var dur = Cell(NoteDurations.Format(line.DurationMinutes), 4, g);
-        dur.PlaceholderText = "--:--";
-        dur.TextAlignment = TextAlignment.Right;
-        dur.LostFocus += (_, _) =>
-        {
-            if (!NoteDurations.TryParse(dur.Text, out var m))
+            if (raw != line.Text)
             {
-                Invalid(dur, "Duração inválida — use hh:mm (2:30), ou minutos (150).");
-                dur.Text = NoteDurations.Format(line.DurationMinutes);
-                return;
+                line.Text = raw;
+                Commit(line);
             }
-            dur.Text = NoteDurations.Format(m);
-            if (m == line.DurationMinutes) return;
-            line.DurationMinutes = m;
-            Commit(line);
-            UpdateTotals();
-        };
+            return line.DisplayText;
+        }, wrap: true);
 
-        var type = new Button
+        Cell(NoteDurations.Format(line.DurationMinutes), 4, g, "--:--", input =>
         {
-            Style = Theme.Style("SubtleButtonStyle"),
-            Padding = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-            CornerRadius = new CornerRadius(11),
-        };
+            if (!NoteDurations.TryParse(input, out var m))
+            {
+                Invalid("Duração inválida — use hh:mm (2:30), ou minutos (150).");
+                return NoteDurations.Format(line.DurationMinutes);
+            }
+            if (m != line.DurationMinutes)
+            {
+                line.DurationMinutes = m;
+                Commit(line);
+                UpdateTotals();
+            }
+            return NoteDurations.Format(m);
+        }, alignRight: true);
+
+        // plain tap targets instead of Buttons (like the cells, so a rebuilt month does not pile up controls)
+        var type = TapTarget(5, g, new CornerRadius(11));
+        type.HorizontalAlignment = HorizontalAlignment.Left;
         void PaintType()
         {
             var (bg, fg, glyph) = line.Extra switch
@@ -330,70 +376,152 @@ public sealed partial class SpreadsheetPage : UserControl
             };
             var chip = Theme.Chip(NoteSheet.ExtraLabel(line.Extra), bg, fg, glyph);
             chip.Padding = new Thickness(9, 3, 10, 4);
-            type.Content = chip;
-            ToolTipService.SetToolTip(type, "Clique para alternar: Normal → Extra → Extra noturno");
+            type.Child = chip;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(type, "Tipo: " + NoteSheet.ExtraLabel(line.Extra));
         }
         PaintType();
-        type.Click += (_, _) =>
+        type.Tapped += (_, e) =>
         {
+            e.Handled = true;
             line.Extra = NoteSheet.Next(line.Extra);
             PaintType();
             Commit(line);
             UpdateTotals();
         };
-        Grid.SetColumn(type, 5);
-        g.Children.Add(type);
 
-        var delete = Theme.IconButton("\uE74D", "Excluir linha", 12);
+        var delete = TapTarget(6, g, new CornerRadius(5));
         delete.Width = 28;
         delete.Height = 28;
-        delete.Click += async (_, _) =>
+        delete.Child = Theme.Icon("\uE74D", 12, Theme.TextSecondary);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(delete, "Excluir linha");
+        delete.Tapped += async (_, e) =>
         {
+            e.Handled = true;
             var preview = line.DisplayText.Length > 60 ? line.DisplayText[..60] + "…" : line.DisplayText;
             if (App.Current is not { } app || !await app.ConfirmAsync(null, "Excluir anotação", $"Excluir \"{preview}\"? Ela some também do checklist.", "Excluir")) return;
             _store.Delete(line, this);
             Reload();
         };
-        Grid.SetColumn(delete, 6);
-        g.Children.Add(delete);
 
-        var host = HoursView.HoverRow(g, new Thickness(8, 2, 8, 2));
-        if (index % 2 == 1)
-        {
-            host.Background = Theme.Get<Brush>("SubtleFillPressedBrush");
-        }
-        return host;
+        // handlers use the sender instead of capturing the row, so nothing points back at a discarded row
+        var resting = index % 2 == 1 ? Theme.Get<Brush>("SubtleFillPressedBrush") : Theme.Transparent;
+        var host = new Border { Child = g, Padding = new Thickness(8, 2, 8, 2), CornerRadius = new CornerRadius(6), Background = resting };
+        host.PointerEntered += (s, _) => ((Border)s).Background = Theme.SubtleHover;
+        host.PointerExited += (s, _) => ((Border)s).Background = resting;        return host;
     }
 
-    private static TextBox Cell(string value, int column, Grid g)
+    /// <summary>
+    /// A table cell shown as plain text; a click opens a text box over it. Enter or leaving saves (the commit
+    /// callback returns the text to show), Esc cancels, Tab / Shift+Tab move to the next / previous cell of the row.
+    /// Only the cell being edited has a TextBox: WinUI did not free the memory of text boxes removed from the
+    /// screen, and a month of rows rebuilt on every sync piled up gigabytes.
+    /// </summary>
+    private void Cell(string value, int column, Grid g, string? placeholder, Func<string, string> commit, bool wrap = false, bool alignRight = false)
     {
-        var t = new TextBox
+        var shown = new TextBlock
         {
-            Text = value,
+            Text = value.Length > 0 ? value : placeholder ?? "",
             FontSize = 13,
             FontFamily = Theme.TextFont,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(8, 6, 8, 6),
-            MinHeight = 0,
+            Foreground = value.Length > 0 ? Theme.TextPrimary : Theme.TextTertiary,
+            TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextAlignment = alignRight ? TextAlignment.Right : TextAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            IsSpellCheckEnabled = false,
         };
-        t.KeyDown += (_, e) =>
+        var cell = new Border
         {
-            if (e.Key == VirtualKey.Enter)
-            {
-                e.Handled = true;
-                // move focus away to commit
-                FocusManager.TryMoveFocus(FocusNavigationDirection.Next);
-            }
+            Child = shown,
+            Padding = new Thickness(10, 7, 10, 7),
+            CornerRadius = new CornerRadius(5),
+            Background = Theme.Transparent,
+            MinHeight = 32,
         };
-        Grid.SetColumn(t, column);
-        g.Children.Add(t);
-        return t;
+        var current = value;
+        var editors = g.Tag as List<Action> ?? [];
+        g.Tag = editors;
+        var position = editors.Count;
+
+        void BeginEdit()
+        {
+            var box = new TextBox
+            {
+                Text = current,
+                PlaceholderText = placeholder ?? "",
+                FontSize = 13,
+                FontFamily = Theme.TextFont,
+                BorderThickness = new Thickness(0),
+                Padding = new Thickness(9, 6, 9, 6),
+                MinHeight = 0,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsSpellCheckEnabled = false,
+                TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+                TextAlignment = alignRight ? TextAlignment.Right : TextAlignment.Left,
+            };
+            var done = false;
+            void Finish(bool save, int move)
+            {
+                if (done) return;
+                done = true;
+                if (save) current = commit(box.Text);
+                shown.Text = current.Length > 0 ? current : placeholder ?? "";
+                shown.Foreground = current.Length > 0 ? Theme.TextPrimary : Theme.TextTertiary;
+                cell.Child = shown;
+                var next = position + move;
+                if (move != 0 && next >= 0 && next < editors.Count) DispatcherQueue.TryEnqueue(() => editors[next]());
+            }
+            box.LostFocus += (_, _) => Finish(true, 0);
+            box.KeyDown += (_, e) =>
+            {
+                var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+                switch (e.Key)
+                {
+                    case VirtualKey.Enter:
+                        e.Handled = true;
+                        Finish(true, 0);
+                        break;
+                    case VirtualKey.Escape:
+                        e.Handled = true;
+                        Finish(false, 0);
+                        break;
+                    case VirtualKey.Tab:
+                        e.Handled = true;
+                        Finish(true, shift ? -1 : 1);
+                        break;
+                }
+            };
+            cell.Child = box;
+            box.Loaded += (_, _) =>
+            {
+                box.Focus(FocusState.Programmatic);
+                box.SelectAll();
+            };
+        }
+
+        editors.Add(BeginEdit);
+        cell.PointerEntered += (s, _) => { if (((Border)s).Child is TextBlock) ((Border)s).Background = Theme.SubtlePressed; };
+        cell.PointerExited += (s, _) => ((Border)s).Background = Theme.Transparent;
+        cell.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            if (cell.Child == shown) BeginEdit();
+        };
+        Grid.SetColumn(cell, column);
+        g.Children.Add(cell);
     }
 
-    private void Invalid(Control c, string message)
+    private static Border TapTarget(int column, Grid g, CornerRadius radius)
+    {
+        var b = new Border { CornerRadius = radius, Background = Theme.Transparent, VerticalAlignment = VerticalAlignment.Center };
+        b.PointerEntered += (s, _) => ((Border)s).Background = Theme.SubtlePressed;
+        b.PointerExited += (s, _) => ((Border)s).Background = Theme.Transparent;
+        Grid.SetColumn(b, column);
+        g.Children.Add(b);
+        return b;
+    }
+
+    private void Invalid(string message)
     {
         _status.Text = message;
         _status.Foreground = Theme.Warning;
@@ -436,19 +564,15 @@ public sealed partial class SpreadsheetPage : UserControl
             _store.Save(new NoteLine { Text = "Nova anotação", Date = NotesLogic.DayKey(_month), Live = false }, this);
         }
         Reload();
-        // focus the new row's text (last row of its date; simplest: the last "Nova anotação")
+        // focus the new row's text (the last "Nova anotação"); the repeater creates the row if it is off screen
+        var index = _shown.FindLastIndex(l => l.DisplayText == "Nova anotação");
+        if (index < 0) return;
         DispatcherQueue.TryEnqueue(() =>
         {
-            foreach (var child in _rows.Children.Reverse())
-            {
-                if (child is Border { Child: Grid g } && g.Children.OfType<TextBox>().FirstOrDefault(t => Grid.GetColumn(t) == 3 && t.Text == "Nova anotação") is { } box)
-                {
-                    box.Focus(FocusState.Programmatic);
-                    box.SelectAll();
-                    box.StartBringIntoView();
-                    break;
-                }
-            }
+            if (_rows.GetOrCreateElement(index) is not FrameworkElement element) return;
+            element.StartBringIntoView();
+            // editors of a row: 0 = date, 1 = note text, 2 = duration
+            if (element is Border { Child: Grid { Tag: List<Action> editors } } && editors.Count > 1) editors[1]();
         });
     }
 

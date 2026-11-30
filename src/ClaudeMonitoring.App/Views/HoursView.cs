@@ -394,8 +394,9 @@ public sealed partial class HoursView : UserControl
                 CornerRadius = new CornerRadius(4),
                 Padding = new Thickness(gap / 2, 0, gap / 2, 1),
             };
-            column.PointerEntered += (_, _) => { if (!_selectedColumns.Contains(index)) column.Background = Theme.SubtlePressed; };
-            column.PointerExited += (_, _) => { if (!_selectedColumns.Contains(index)) column.Background = Theme.Transparent; };
+            // sender, not the captured column (see HoverRow)
+            column.PointerEntered += (s, _) => { if (!_selectedColumns.Contains(index)) ((Grid)s).Background = Theme.SubtlePressed; };
+            column.PointerExited += (s, _) => { if (!_selectedColumns.Contains(index)) ((Grid)s).Background = Theme.Transparent; };
             var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Bottom, Spacing = 1 };
             if (bucket.TotalMs > 0)
             {
@@ -760,13 +761,16 @@ public sealed partial class HoursView : UserControl
     {
         var b = new Border { Child = child, Padding = padding, CornerRadius = new CornerRadius(6), Background = Theme.Transparent };
         b.BackgroundTransition = new BrushTransition { Duration = TimeSpan.FromMilliseconds(83) };
+        // Use the sender, never capture the element in its own handlers: in WinUI that cycle kept every discarded
+        // row (and its whole subtree) alive, so lists rebuilt often grew memory without limit.
         Brush? resting = null;
-        b.PointerEntered += (_, _) =>
+        b.PointerEntered += (s, _) =>
         {
-            resting = b.Background;
-            b.Background = Theme.SubtleHover;
+            var self = (Border)s;
+            resting = self.Background;
+            self.Background = Theme.SubtleHover;
         };
-        b.PointerExited += (_, _) => b.Background = resting ?? Theme.Transparent;
+        b.PointerExited += (s, _) => ((Border)s).Background = resting ?? Theme.Transparent;
         return b;
     }
 
