@@ -126,8 +126,9 @@ public static class NotesLogic
                 group = string.IsNullOrWhiteSpace(l.Text) ? null : DisplayText(l.Text);
                 l.Group = null;
             }
-            else
+            else if (group is not null)
             {
+                // lines without a title above keep their group (e.g. a project set in the spreadsheet)
                 l.Group = group;
             }
         }

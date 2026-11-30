@@ -49,6 +49,7 @@ public sealed class AppSettings
     public bool WindowVisible { get; set; } = true;
     public AppearanceSettings Appearance { get; set; } = new();
     public List<ShortcutBinding> Shortcuts { get; set; } = [];
+    public Sheets.SheetsSettings Sheets { get; set; } = new();
 
     /// <summary>Dashboard window bounds (physical pixels), null = default.</summary>
     public int[]? DashboardBounds { get; set; }
@@ -70,6 +71,8 @@ public sealed class AppSettings
         Appearance ??= new AppearanceSettings();
         Appearance.Normalize();
         Shortcuts = ClaudeMonitoring.Core.Accounts.Shortcuts.Normalize(Shortcuts);
+        Sheets ??= new Sheets.SheetsSettings();
+        Sheets.Normalize();
         if (Accounts.Count == 0)
         {
             Accounts.AddRange(CreateDefault().Accounts);

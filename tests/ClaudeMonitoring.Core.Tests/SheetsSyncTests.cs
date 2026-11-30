@@ -1,0 +1,398 @@
+using ClaudeMonitoring.Core.Notes;
+using ClaudeMonitoring.Core.Sheets;
+using ClaudeMonitoring.Core.Storage;
+
+namespace ClaudeMonitoring.Core.Tests;
+
+public class TabNamePatternTests
+{
+    private static readonly TabNamePattern P = new("MMMyy");
+
+    [Theory]
+    [InlineData("Nov26", 2026, 11)]
+    [InlineData("Dez26", 2026, 12)]
+    [InlineData("Jan27", 2027, 1)]
+    [InlineData("Fev27", 2027, 2)]
+    [InlineData("dez26", 2026, 12)]
+    public void ParsesMonthTabs(string name, int year, int month) => Assert.Equal((year, month), P.Parse(name));
+
+    [Theory]
+    [InlineData("Resumo")]
+    [InlineData("Dez2026")]
+    [InlineData("Xyz26")]
+    public void IgnoresOtherTabs(string name) => Assert.Null(P.Parse(name));
+
+    [Fact]
+    public void FormatsAndCustomPatterns()
+    {
+        Assert.Equal("Dez26", P.Format(2026, 12));
+        var custom = new TabNamePattern("MM-yyyy");
+        Assert.Equal((2027, 3), custom.Parse("03-2027"));
+        Assert.Equal("03-2027", custom.Format(2027, 3));
+        Assert.False(new TabNamePattern("Planilha").IsValid);
+    }
+
+    [Fact]
+    public void SelectsTabsFromStartMonthAndMostRecent()
+    {
+        var tabs = new List<SheetTab>
+        {
+            new() { Name = "Nov26", Index = 0 }, new() { Name = "Jan27", Index = 1 }, new() { Name = "Dez26", Index = 2 }, new() { Name = "Resumo", Index = 3 },
+        };
+        var (scope, recent) = P.Select(tabs, new DateTime(2026, 12, 1));
+        Assert.Equal(["Dez26", "Jan27"], scope.Select(t => t.Name));
+        Assert.Equal("Jan27", recent!.Name); // latest month, not the rightmost tab
+    }
+
+    [Fact]
+    public void FallsBackToRightmostTab()
+    {
+        var (scope, recent) = P.Select([new() { Name = "A", Index = 0 }, new() { Name = "B", Index = 1 }], new DateTime(2026, 12, 1));
+        Assert.Empty(scope);
+        Assert.Equal("B", recent!.Name);
+    }
+
+    [Fact]
+    public void SettingsNormalize()
+    {
+        var s = new SheetsSettings { StartDate = "x", TabPattern = "abc" };
+        s.Normalize();
+        Assert.Equal("2026-12-01", s.StartDate);
+        Assert.Equal("MMMyy", s.TabPattern);
+        Assert.Equal(new DateTime(2026, 12, 1), s.Start);
+    }
+}
+
+/// <summary>In-memory spreadsheet with the same semantics the Apps Script exposes (ids per row, upsert/delete).</summary>
+internal sealed class FakeSheet : ISheetsRemote
+{
+    private int _next;
+    public List<SheetTab> Tabs { get; } = [new() { Name = "Nov26", Index = 0, HeaderOk = true, DefaultProject = "Projeto X" }, new() { Name = "Dez26", Index = 1, HeaderOk = true, DefaultProject = "Projeto X" }];
+    public List<SheetRow> Rows { get; } = [];
+    public bool Offline { get; set; }
+    public int ApplyCalls { get; private set; }
+
+    public SheetRow Add(string tab, string date, string text, string type = SheetRowTypes.Normal, int? minutes = null, string project = "Projeto X")
+    {
+        var r = new SheetRow { Id = "r" + ++_next, Tab = tab, Date = date, Text = text, Type = type, DurationMinutes = minutes, Project = project, RowIndex = Rows.Count + 3 };
+        Rows.Add(r);
+        return r;
+    }
+
+    public Task<SheetsInfo> InfoAsync(CancellationToken ct) =>
+        Offline ? throw new SheetsRemoteException("offline") : Task.FromResult(new SheetsInfo { Tabs = Tabs.ToList() });
+
+    public Task<List<SheetRow>> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct) =>
+        Offline ? throw new SheetsRemoteException("offline")
+            : Task.FromResult(Rows.Where(r => tabs.Contains(r.Tab)).Select(Clone).ToList());
+
+    public Task<List<SheetOpResult>> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct)
+    {
+        ApplyCalls++;
+        if (Offline) throw new SheetsRemoteException("offline");
+        var results = new List<SheetOpResult>();
+        foreach (var op in ops)
+        {
+            if (op.IsDelete)
+            {
+                Rows.RemoveAll(r => r.Id == op.Id);
+                results.Add(new SheetOpResult { Ref = op.Ref, Id = op.Id });
+                continue;
+            }
+            var row = op.Id is null ? null : Rows.FirstOrDefault(r => r.Id == op.Id);
+            if (row is null)
+            {
+                if (Tabs.All(t => t.Name != op.Tab))
+                {
+                    results.Add(new SheetOpResult { Ref = op.Ref, Ok = false, Error = "no tab" });
+                    continue;
+                }
+                row = Add(op.Tab!, op.Date!, op.Text!, op.Type!, op.DurationMinutes, string.IsNullOrEmpty(op.Project) ? "Projeto X" : op.Project);
+            }
+            else
+            {
+                row.Date = op.Date!;
+                row.Text = op.Text!;
+                row.Type = op.Type!;
+                row.DurationMinutes = op.DurationMinutes;
+                if (!string.IsNullOrEmpty(op.Project)) row.Project = op.Project;
+            }
+            results.Add(new SheetOpResult { Ref = op.Ref, Id = row.Id, Tab = row.Tab, RowIndex = row.RowIndex });
+        }
+        return Task.FromResult(results);
+    }
+
+    private static SheetRow Clone(SheetRow r) => new()
+    {
+        Id = r.Id, Tab = r.Tab, RowIndex = r.RowIndex, Date = r.Date, Project = r.Project, Text = r.Text, Type = r.Type, DurationMinutes = r.DurationMinutes,
+    };
+}
+
+public class SheetsSyncEngineTests
+{
+    private readonly Database _db = new(":memory:");
+    private readonly NotesStore _store;
+    private readonly FakeSheet _sheet = new();
+    private readonly SheetsSyncEngine _engine;
+
+    public SheetsSyncEngineTests()
+    {
+        _store = new NotesStore(_db);
+        _engine = new SheetsSyncEngine(_store, _sheet, () => new SheetsSettings { Enabled = true, StartDate = "2026-12-01" });
+    }
+
+    private NoteLine Note(string date, string text, ExtraType extra = ExtraType.Normal, int? minutes = null, string? group = null)
+    {
+        var l = new NoteLine { Date = date, Text = text, Extra = extra, DurationMinutes = minutes, Group = group, Live = false };
+        _store.Save(l);
+        return l;
+    }
+
+    private List<NoteLine> App() => _store.Range(new DateTime(2026, 1, 1), new DateTime(2030, 1, 1));
+
+    private Task<SheetsSyncResult> Sync() => _engine.SyncAsync();
+
+    [Fact]
+    public async Task FirstSyncLinksMatchesAndCreatesTheRestOnBothSides()
+    {
+        Note("2026-12-02", "Deploy", ExtraType.Extra, 90);
+        Note("2026-12-03", "Só no app");
+        Note("2026-11-20", "Antes do início");
+        _sheet.Add("Dez26", "2026-12-02", "Deploy", SheetRowTypes.Extra, 90, "Projeto X");
+        _sheet.Add("Dez26", "2026-12-04", "Só na planilha", SheetRowTypes.ExtraNoturno, 30, "Projeto Y");
+        _sheet.Add("Nov26", "2026-11-10", "Mês anterior");
+
+        var r = await Sync();
+
+        Assert.Equal(1, r.CreatedRemote);
+        Assert.Equal(1, r.CreatedLocal);
+        Assert.Equal(4, _sheet.Rows.Count); // 3 existing + "Só no app"
+        Assert.Single(_sheet.Rows, x => x.Text == "Deploy"); // matched, not duplicated
+        Assert.Single(_sheet.Rows, x => x.Tab == "Nov26"); // nothing written to the previous month
+        Assert.Contains(_sheet.Rows, x => x.Text == "Só no app" && x.Tab == "Dez26" && x.Project == "Projeto X");
+        Assert.DoesNotContain(_sheet.Rows, x => x.Text == "Antes do início");
+        var imported = App().Single(e => e.Text == "Só na planilha");
+        Assert.Equal((ExtraType.ExtraNoturno, 30, "Projeto Y", false), (imported.Extra, imported.DurationMinutes, imported.Group, imported.Live));
+        Assert.DoesNotContain(App(), e => e.Text == "Mês anterior");
+
+        var again = await Sync();
+        Assert.Equal(0, again.Changes);
+    }
+
+    [Fact]
+    public async Task NewNotesGoToTheMostRecentTab()
+    {
+        _sheet.Tabs.Add(new SheetTab { Name = "Jan27", Index = 2, DefaultProject = "Projeto X" });
+        Note("2026-12-15", "Nota de dezembro");
+        await Sync();
+        Assert.Equal("Jan27", _sheet.Rows.Single().Tab);
+    }
+
+    [Fact]
+    public async Task AppChangePushes()
+    {
+        var n = Note("2026-12-02", "Tarefa", ExtraType.Normal, 30);
+        await Sync();
+        n.Text = "Tarefa editada";
+        n.DurationMinutes = 45;
+        _store.Save(n);
+        var r = await Sync();
+        Assert.Equal(1, r.Pushed);
+        Assert.Equal(("Tarefa editada", 45), (_sheet.Rows.Single().Text, _sheet.Rows.Single().DurationMinutes));
+    }
+
+    [Fact]
+    public async Task SheetChangePulls()
+    {
+        Note("2026-12-02", "Tarefa");
+        await Sync();
+        var row = _sheet.Rows.Single();
+        row.Text = "Editado na planilha";
+        row.Type = SheetRowTypes.Extra;
+        row.Project = "Projeto Y";
+        var r = await Sync();
+        Assert.Equal(1, r.Pulled);
+        var e = App().Single();
+        Assert.Equal(("Editado na planilha", ExtraType.Extra, "Projeto Y"), (e.Text, e.Extra, e.Group));
+    }
+
+    [Fact]
+    public async Task BothChangedSheetWins()
+    {
+        var n = Note("2026-12-02", "Original");
+        await Sync();
+        n.Text = "Versão do app";
+        _store.Save(n);
+        _sheet.Rows.Single().Text = "Versão da planilha";
+        var r = await Sync();
+        Assert.Equal(1, r.Conflicts);
+        Assert.Equal("Versão da planilha", App().Single().Text);
+        Assert.Equal("Versão da planilha", _sheet.Rows.Single().Text);
+        Assert.Equal(0, (await Sync()).Changes);
+    }
+
+    [Fact]
+    public async Task DeletedInAppDeletesRow()
+    {
+        var n = Note("2026-12-02", "Apagar");
+        await Sync();
+        _store.Delete(n);
+        var r = await Sync();
+        Assert.Equal(1, r.DeletedRemote);
+        Assert.Empty(_sheet.Rows);
+    }
+
+    [Fact]
+    public async Task DeletedInSheetDeletesNote()
+    {
+        Note("2026-12-02", "Apagar");
+        await Sync();
+        _sheet.Rows.Clear();
+        var r = await Sync();
+        Assert.Equal(1, r.DeletedLocal);
+        Assert.Empty(App());
+    }
+
+    [Fact]
+    public async Task DeletedInAppButEditedInSheetComesBack()
+    {
+        var n = Note("2026-12-02", "Nota");
+        await Sync();
+        _store.Delete(n);
+        _sheet.Rows.Single().Text = "Nota editada";
+        var r = await Sync();
+        Assert.Equal(1, r.CreatedLocal);
+        Assert.Equal("Nota editada", App().Single().Text);
+        Assert.Single(_sheet.Rows);
+    }
+
+    [Fact]
+    public async Task DeletedInSheetButEditedInAppIsRecreated()
+    {
+        var n = Note("2026-12-02", "Nota");
+        await Sync();
+        _sheet.Rows.Clear();
+        n.Text = "Nota editada";
+        _store.Save(n);
+        var r = await Sync();
+        Assert.Equal(1, r.CreatedRemote);
+        Assert.Equal("Nota editada", _sheet.Rows.Single().Text);
+    }
+
+    [Fact]
+    public async Task OfflineKeepsEverythingAndRetriesWithoutDuplicates()
+    {
+        Note("2026-12-02", "Offline 1");
+        _sheet.Offline = true;
+        await Assert.ThrowsAsync<SheetsRemoteException>(Sync);
+        Assert.Equal(1, _engine.CountPending());
+        Assert.Single(App());
+
+        _sheet.Offline = false;
+        var r = await Sync();
+        Assert.Equal(1, r.CreatedRemote);
+        Assert.Equal(0, _engine.CountPending());
+        Assert.Single(_sheet.Rows);
+    }
+
+    [Fact]
+    public async Task FailedBatchDoesNotChangeTheApp()
+    {
+        Note("2026-12-02", "Local");
+        _sheet.Add("Dez26", "2026-12-03", "Remota");
+        var real = _sheet.ApplyCalls;
+        _sheet.Offline = false;
+        // fail exactly at apply time
+        var failing = new FailingApply(_sheet);
+        var engine = new SheetsSyncEngine(_store, failing, () => new SheetsSettings { StartDate = "2026-12-01" });
+        await Assert.ThrowsAsync<SheetsRemoteException>(() => engine.SyncAsync());
+        Assert.DoesNotContain(App(), e => e.Text == "Remota");
+        Assert.Empty(_db.LoadSheetSync());
+        var r = await Sync();
+        Assert.Equal((1, 1), (r.CreatedRemote, r.CreatedLocal));
+    }
+
+    [Fact]
+    public async Task WithoutATabFromTheStartMonthNothingIsWritten()
+    {
+        _sheet.Tabs.RemoveAll(t => t.Name == "Dez26");
+        Note("2026-12-02", "Esperando a aba");
+        var r = await Sync();
+        Assert.Equal(1, r.Pending);
+        Assert.NotNull(r.Warning);
+        Assert.Empty(_sheet.Rows);
+    }
+
+    [Fact]
+    public async Task DefaultProjectDoesNotPingPong()
+    {
+        var n = Note("2026-12-02", "Sem grupo");
+        await Sync();
+        Assert.Equal("Projeto X", _sheet.Rows.Single().Project);
+        Assert.Null(App().Single().Group);
+        Assert.Equal(0, (await Sync()).Changes);
+        Assert.Equal(0, _engine.CountPending());
+    }
+
+    [Fact]
+    public async Task TypesMapBothWays()
+    {
+        Note("2026-12-02", "Normal");
+        Note("2026-12-02", "Extra", ExtraType.Extra, 60);
+        Note("2026-12-02", "Noturno", ExtraType.ExtraNoturno, 120);
+        await Sync();
+        Assert.Equal([SheetRowTypes.Normal, SheetRowTypes.Extra, SheetRowTypes.ExtraNoturno],
+            new[] { "Normal", "Extra", "Noturno" }.Select(t => _sheet.Rows.Single(r => r.Text == t).Type));
+    }
+
+    private sealed class FailingApply(FakeSheet inner) : ISheetsRemote
+    {
+        public Task<SheetsInfo> InfoAsync(CancellationToken ct) => inner.InfoAsync(ct);
+        public Task<List<SheetRow>> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct) => inner.ListAsync(tabs, ct);
+        public Task<List<SheetOpResult>> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct) => throw new SheetsRemoteException("timeout");
+    }
+}
+
+public class AppsScriptSourceTests
+{
+    [Fact]
+    public void ScriptIsEmbeddedAndTokenIsFilled()
+    {
+        Assert.Contains(AppsScriptSource.TokenPlaceholder, AppsScriptSource.Template);
+        var s = AppsScriptSource.WithToken("abc123");
+        Assert.Contains("var TOKEN = 'abc123';", s);
+        Assert.Contains("function doPost", s);
+    }
+
+    [Theory]
+    [InlineData("https://script.google.com/macros/s/AKfy123/exec", true)]
+    [InlineData("http://script.google.com/macros/s/AKfy123/exec", false)]
+    [InlineData("https://example.com/exec", false)]
+    [InlineData("https://script.google.com/macros/s/AKfy123/dev", false)]
+    public void ValidatesWebAppUrl(string url, bool ok) => Assert.Equal(ok, AppsScriptRemote.LooksLikeWebAppUrl(url));
+
+    [Fact]
+    public void TokensAreRandomAndUrlSafe()
+    {
+        var a = SheetsSecretStore.NewToken();
+        Assert.NotEqual(a, SheetsSecretStore.NewToken());
+        Assert.Matches("^[A-Za-z0-9_-]{40,}$", a);
+    }
+
+    [Fact]
+    public void SecretRoundTripsEncrypted()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"cm-sheets-{Guid.NewGuid():N}.bin");
+        try
+        {
+            var store = new SheetsSecretStore(path);
+            store.Save(new SheetsSecretStore.Secret("https://script.google.com/macros/s/x/exec", "tok"));
+            Assert.DoesNotContain("tok", File.ReadAllText(path));
+            Assert.Equal("tok", store.Load().Token);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}

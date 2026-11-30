@@ -12,6 +12,10 @@
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Apps Script for the Google Sheets sync (the settings page copies it with the user's token) -->
+    <EmbeddedResource Include="..\..\integrations\google-sheets\Code.gs" LogicalName="ClaudeMonitoring.Core.Sheets.Code.gs" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="ClaudeMonitoring.Core.Tests" />
   </ItemGroup>
 </Project>
