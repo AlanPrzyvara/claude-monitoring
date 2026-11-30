@@ -68,12 +68,29 @@ public sealed class SheetOpResult
     public string? Error { get; set; }
 }
 
+/// <summary>"list" answer. <see cref="More"/>: the script ran out of time and left rows (not yet tagged with an id) for the next call.</summary>
+public sealed class SheetsList
+{
+    public List<SheetRow> Rows { get; set; } = [];
+    public bool More { get; set; }
+}
+
+/// <summary>"apply" answer. <see cref="More"/>: the script ran out of time; ops without a result were not applied.</summary>
+public sealed class SheetsApplied
+{
+    public List<SheetOpResult> Results { get; set; } = [];
+    public bool More { get; set; }
+}
+
 /// <summary>The spreadsheet as seen by the sync engine (Apps Script Web App, or a fake in tests).</summary>
 public interface ISheetsRemote
 {
     Task<SheetsInfo> InfoAsync(CancellationToken ct);
-    Task<List<SheetRow>> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct);
-    Task<List<SheetOpResult>> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct);
+    Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct);
+    Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct);
 }
 
-public sealed class SheetsRemoteException(string message, Exception? inner = null) : Exception(message, inner);
+public class SheetsRemoteException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>The script is still working on a previous call (it holds the spreadsheet lock): try again shortly.</summary>
+public sealed class SheetsBusyException() : SheetsRemoteException("A planilha ainda está processando a sincronização anterior.");

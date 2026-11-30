@@ -48,9 +48,21 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
+// Each call works for at most this long and answers "more: true" with what is left for the next call. Tagging rows
+// with ids is slow (~0.5 s per row), so a whole month tagged in one call outlived the app's 60 s timeout while
+// still holding the lock, and every retry failed with a lock timeout.
+var BUDGET_MS = typeof CM_BUDGET_MS !== 'undefined' ? CM_BUDGET_MS : 30000;
+var STARTED_ = Date.now();
+
+function overBudget_() {
+  return Date.now() - STARTED_ > BUDGET_MS;
+}
+
 function withLock_(fn) {
+  STARTED_ = Date.now();
   var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  // another call still working: answer "busy" quickly instead of hanging until the app gives up
+  if (!lock.tryLock(5000)) throw new Error('busy');
   try {
     var result = fn();
     SpreadsheetApp.flush();
@@ -191,6 +203,8 @@ function list_(tabNames) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = ss.getSpreadsheetTimeZone();
   var rows = [];
+  var more = false;
+  var tagged = 0;
   tabNames.forEach(function (name) {
     var sheet = ss.getSheetByName(name);
     if (!sheet) return;
@@ -213,8 +227,14 @@ function list_(tabNames) {
       if (kind !== 'data' || !currentDate) continue;
       var id = ids[rowIndex];
       if (!id) {
+        // out of time: leave the row for the next call (always tag at least one, so it progresses)
+        if (tagged > 0 && overBudget_()) {
+          more = true;
+          continue;
+        }
         id = Utilities.getUuid();
         setId_(sheet, rowIndex, id);
+        tagged++;
       }
       rows.push({
         id: id,
@@ -228,7 +248,7 @@ function list_(tabNames) {
       });
     }
   });
-  return { ok: true, rows: rows };
+  return { ok: true, rows: rows, more: more };
 }
 
 /** Date that a row at rowIndex would inherit (nearest dated row above, stopping at markers). */
@@ -339,9 +359,15 @@ function apply_(ops) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var tz = ss.getSpreadsheetTimeZone();
   var results = [];
+  var more = false;
   // deletes last, so row positions used by upserts are not disturbed (ids are looked up again anyway)
   var ordered = ops.filter(function (o) { return o.op !== 'delete'; }).concat(ops.filter(function (o) { return o.op === 'delete'; }));
   ordered.forEach(function (op) {
+    // out of time: ops without a result are sent again by the app on the next call
+    if (results.length > 0 && overBudget_()) {
+      more = true;
+      return;
+    }
     try {
       if (op.op === 'delete') {
         var at = findRowById_(op.id);
@@ -366,7 +392,7 @@ function apply_(ops) {
       results.push({ ref: op.ref, id: op.id || null, ok: false, error: String(err && err.message || err) });
     }
   });
-  return { ok: true, results: results };
+  return { ok: true, results: results, more: more };
 }
 
 /** Deletes a data row; if it carried the date for following same-day rows, moves the date down first. */

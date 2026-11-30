@@ -123,3 +123,37 @@ test('unknown tab reports an error per op', () => {
   const res = load(book)({ action: 'apply', ops: [{ op: 'upsert', ref: '1', tab: 'Jan27', date: '2027-01-02', text: 'x', type: 'normal' }] });
   assert.strictEqual(res.results[0].ok, false);
 });
+
+test('a busy lock answers "busy" right away instead of waiting', () => {
+  const book = makeBook();
+  sampleTab(book);
+  const res = load(book, 'secret', { locked: true })({ action: 'list', tabs: ['Dez26'] });
+  assert.deepStrictEqual(res, { ok: false, error: 'busy' });
+});
+
+test('list out of time tags one row per call, says "more", and converges without changing ids', () => {
+  const book = makeBook();
+  sampleTab(book);
+  const slow = load(book, 'secret', { budgetMs: -1 });
+  const first = slow({ action: 'list', tabs: ['Dez26'] });
+  assert.strictEqual(first.rows.length, 1);
+  assert.strictEqual(first.more, true);
+  let last = first;
+  for (let i = 0; i < 5 && last.more; i++) last = slow({ action: 'list', tabs: ['Dez26'] });
+  assert.strictEqual(last.more, false);
+  assert.strictEqual(last.rows.length, 4);
+  assert.strictEqual(last.rows[0].id, first.rows[0].id);
+});
+
+test('apply out of time returns results only for the ops it did and says "more"', () => {
+  const book = makeBook();
+  sampleTab(book);
+  const ops = [1, 2, 3].map(n => ({ op: 'upsert', ref: String(n), tab: 'Dez26', date: '2026-12-03', text: 't' + n, type: 'normal' }));
+  const res = load(book, 'secret', { budgetMs: -1 })({ action: 'apply', ops });
+  assert.strictEqual(res.results.length, 1);
+  assert.strictEqual(res.results[0].ref, '1');
+  assert.strictEqual(res.more, true);
+  const all = load(book)({ action: 'apply', ops: ops.slice(1) });
+  assert.strictEqual(all.more, false);
+  assert.strictEqual(all.results.length, 2);
+});

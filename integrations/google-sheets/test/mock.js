@@ -102,7 +102,7 @@ function makeBook() {
   return book;
 }
 
-function load(book, token = 'secret') {
+function load(book, token = 'secret', opts = {}) {
   const SOURCE = SOURCE_TEMPLATE.replace('__CM_TOKEN__', token);
   let uuid = 0;
   const ctx = {
@@ -122,9 +122,10 @@ function load(book, token = 'secret') {
       formatDate: d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
       getUuid: () => `id-${++uuid}`,
     },
-    LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    LockService: { getScriptLock: () => ({ waitLock() {}, tryLock: () => !opts.locked, releaseLock() {} }) },
     ContentService: { createTextOutput: s => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
   };
+  if (opts.budgetMs !== undefined) ctx.CM_BUDGET_MS = opts.budgetMs;
   vm.createContext(ctx);
   vm.runInContext(SOURCE, ctx);
   return (req, tok = token) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ token: tok, ...req }) } }).s);

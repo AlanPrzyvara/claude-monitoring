@@ -7,8 +7,9 @@ namespace ClaudeMonitoring.Core.Sheets;
 
 public sealed record SheetsSyncResult(
     int Pushed, int Pulled, int CreatedRemote, int CreatedLocal, int DeletedRemote, int DeletedLocal,
-    int Conflicts, int Pending, string? MostRecentTab, string? Warning)
+    int Conflicts, int Pending, string? MostRecentTab, string? Warning, bool More = false)
 {
+    // More: the script ran out of time (big first import); sync again right away to continue
     public int Changes => Pushed + Pulled + CreatedRemote + CreatedLocal + DeletedRemote + DeletedLocal;
 }
 
@@ -107,7 +108,11 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
         var defaultProject = target?.DefaultProject ?? "";
         LastDefaultProject = defaultProject;
 
-        var rows = scope.Count == 0 ? [] : await remote.ListAsync(scope.Select(t => t.Name).ToList(), ct);
+        var list = scope.Count == 0 ? new SheetsList() : await remote.ListAsync(scope.Select(t => t.Name).ToList(), ct);
+        var rows = list.Rows;
+        // An incomplete list leaves out rows that are not tagged yet: one of them could be the twin of a new app
+        // note, so creating rows in the sheet waits until the list is complete (avoids duplicates).
+        var deferCreates = list.More;
         var scopeTabs = scope.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
         var remoteById = rows.Where(r => r.Id.Length > 0).GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First());
 
@@ -168,9 +173,10 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
                 var hr = HashRemote(r!, defaultProject);
                 if (hr == st.LastHash)
                 {
-                    ops.Add(new SheetOp { Op = "delete", Id = r!.Id, Ref = st.EntryId.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+                    var op = new SheetOp { Op = "delete", Id = r!.Id, Ref = st.EntryId.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+                    ops.Add(op);
                     deletedRemote++;
-                    afterSuccess.Add(_ => _db.DeleteSheetSync(st.EntryId));
+                    afterSuccess.Add(res => { if (Done(res, op)) _db.DeleteSheetSync(st.EntryId); });
                 }
                 else
                 {
@@ -225,9 +231,11 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
             var sheetChanged = hrLinked != st.LastHash;
             if (appChanged && !sheetChanged)
             {
-                ops.Add(UpsertOp(a, r.Id, r.Tab));
+                var op = UpsertOp(a, r.Id, r.Tab);
+                ops.Add(op);
                 pushed++;
-                afterSuccess.Add(_ => _db.SaveSheetSync(st with { LastHash = ha, LastSyncedAt = now, Tab = r.Tab }));
+                // only once the sheet really has it (a failed or unprocessed op is sent again next time)
+                afterSuccess.Add(res => { if (Done(res, op)) _db.SaveSheetSync(st with { LastHash = ha, LastSyncedAt = now, Tab = r.Tab }); });
             }
             else
             {
@@ -272,7 +280,7 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
                 }
                 continue;
             }
-            if (target is null)
+            if (target is null || deferCreates)
             {
                 pending++;
                 continue;
@@ -299,20 +307,27 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
 
         // 4) remote first; the app only changes when the batch succeeded
         var results = new Dictionary<string, SheetOpResult>();
+        var more = list.More;
         if (ops.Count > 0)
         {
-            foreach (var res in await remote.ApplyAsync(ops, ct))
+            var applied = await remote.ApplyAsync(ops, ct);
+            foreach (var res in applied.Results)
             {
                 if (res.Ref is not null) results[res.Ref] = res;
                 if (!res.Ok) Log.Info($"sheets op failed: {res.Error}");
             }
+            more |= applied.More;
+            pending += ops.Count(o => o.Ref is null || !results.ContainsKey(o.Ref)); // not reached this time
         }
         foreach (var act in afterSuccess) act(results);
         pending += results.Values.Count(r => !r.Ok);
 
         if (conflicts > 0) Log.Info($"sheets sync: {conflicts} conflict(s) resolved in favour of the sheet");
-        return new SheetsSyncResult(pushed, pulled, createdRemote, createdLocal, deletedRemote, deletedLocal, conflicts, pending, target?.Name, warning);
+        return new SheetsSyncResult(pushed, pulled, createdRemote, createdLocal, deletedRemote, deletedLocal, conflicts, pending, target?.Name, warning, more);
     }
+
+    private static bool Done(Dictionary<string, SheetOpResult> results, SheetOp op) =>
+        op.Ref is not null && results.TryGetValue(op.Ref, out var r) && r.Ok;
 
     private void Link(Dictionary<string, SheetOpResult> results, NoteLine e, string hash, string defaultProject, long now)
     {

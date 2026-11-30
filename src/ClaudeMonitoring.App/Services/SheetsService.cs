@@ -18,7 +18,8 @@ public sealed class SheetsService : IDisposable
     private readonly NotesStore _store;
     private readonly AppSettings _settings;
     private readonly SheetsSecretStore _secrets = new();
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(60) };
+    // the script answers within ~30 s of work plus Google's overhead; leave room so a slow answer is not dropped
+    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(90) };
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Timer _timer;
     private SheetsSyncEngine? _engine;
@@ -63,6 +64,9 @@ public sealed class SheetsService : IDisposable
     public DateTimeOffset? LastSync { get; private set; }
     public string? LastError { get; private set; }
     public string? Warning { get; private set; }
+
+    /// <summary>Work in progress that is not an error (big import in slices, script still busy).</summary>
+    public string? Progress { get; private set; }
     public string? MostRecentTab { get; private set; }
     public int Pending { get; private set; }
     public int ConflictsResolved { get; private set; }
@@ -187,6 +191,7 @@ public sealed class SheetsService : IDisposable
         try
         {
             var result = await Engine().SyncAsync();
+            Progress = null;
             LastResult = result;
             LastSync = DateTimeOffset.Now;
             LastError = null;
@@ -195,6 +200,19 @@ public sealed class SheetsService : IDisposable
             ConflictsResolved += result.Conflicts;
             _failures = 0;
             if (result.Changes > 0) Log.Info($"sheets sync: +{result.CreatedRemote} remote, +{result.CreatedLocal} local, ↑{result.Pushed} ↓{result.Pulled}, -{result.DeletedRemote}/-{result.DeletedLocal}");
+            if (result.More)
+            {
+                // big import: the script works in ~30 s slices; continue right away
+                Progress = "Importando a planilha aos poucos…";
+                next = TimeSpan.FromSeconds(2);
+            }
+        }
+        catch (SheetsBusyException)
+        {
+            // the previous call is still running in Google (it holds the lock): not an error, just wait
+            LastError = null;
+            Progress = "Planilha ocupada com a sincronização anterior — tentando de novo…";
+            next = TimeSpan.FromSeconds(20);
         }
         catch (Exception ex)
         {
@@ -224,7 +242,8 @@ public sealed class SheetsService : IDisposable
     public (string Text, string Kind) Summary()
     {
         if (!IsActive) return ("Google Sheets desativado", "off");
-        if (Running) return ("Sincronizando…", "pending");
+        if (Running) return (Progress ?? "Sincronizando…", "pending");
+        if (Progress is not null) return (Progress, "pending");
         if (LastError is not null) return ("Erro na sincronização", "error");
         if (Warning is not null) return (Warning, "error");
         if (Pending > 0) return ($"{Pending} pendente(s)", "pending");

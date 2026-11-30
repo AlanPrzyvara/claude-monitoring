@@ -82,16 +82,26 @@ internal sealed class FakeSheet : ISheetsRemote
     public Task<SheetsInfo> InfoAsync(CancellationToken ct) =>
         Offline ? throw new SheetsRemoteException("offline") : Task.FromResult(new SheetsInfo { Tabs = Tabs.ToList() });
 
-    public Task<List<SheetRow>> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct) =>
-        Offline ? throw new SheetsRemoteException("offline")
-            : Task.FromResult(Rows.Where(r => tabs.Contains(r.Tab)).Select(Clone).ToList());
+    /// <summary>Simulates the script running out of time: untagged rows (Id = "") are left out and More is set.</summary>
+    public bool ListIncomplete { get; set; }
 
-    public Task<List<SheetOpResult>> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct)
+    /// <summary>Simulates the script running out of time in apply: only this many ops get a result.</summary>
+    public int MaxOpsPerCall { get; set; } = int.MaxValue;
+
+    public Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct) =>
+        Offline ? throw new SheetsRemoteException("offline")
+            : Task.FromResult(new SheetsList
+            {
+                Rows = Rows.Where(r => tabs.Contains(r.Tab) && !(ListIncomplete && r.Id.Length == 0)).Select(Clone).ToList(),
+                More = ListIncomplete,
+            });
+
+    public Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct)
     {
         ApplyCalls++;
         if (Offline) throw new SheetsRemoteException("offline");
         var results = new List<SheetOpResult>();
-        foreach (var op in ops)
+        foreach (var op in ops.Take(MaxOpsPerCall))
         {
             if (op.IsDelete)
             {
@@ -119,7 +129,7 @@ internal sealed class FakeSheet : ISheetsRemote
             }
             results.Add(new SheetOpResult { Ref = op.Ref, Id = row.Id, Tab = row.Tab, RowIndex = row.RowIndex });
         }
-        return Task.FromResult(results);
+        return Task.FromResult(new SheetsApplied { Results = results, More = ops.Count > MaxOpsPerCall });
     }
 
     private static SheetRow Clone(SheetRow r) => new()
@@ -345,11 +355,55 @@ public class SheetsSyncEngineTests
             new[] { "Normal", "Extra", "Noturno" }.Select(t => _sheet.Rows.Single(r => r.Text == t).Type));
     }
 
+    [Fact]
+    public async Task IncompleteListDefersCreatesSoAnUntaggedTwinIsNotDuplicated()
+    {
+        Note("2026-12-02", "Deploy");
+        var twin = _sheet.Add("Dez26", "2026-12-02", "Deploy");
+        var tag = twin.Id;
+        twin.Id = ""; // the script has not tagged this row yet
+        _sheet.ListIncomplete = true;
+
+        var r = await Sync();
+
+        Assert.True(r.More);
+        Assert.Equal(0, r.CreatedRemote);
+        Assert.Single(_sheet.Rows); // no duplicate while the list is incomplete
+        twin.Id = tag;
+        _sheet.ListIncomplete = false;
+        var done = await Sync();
+        Assert.False(done.More);
+        Assert.Single(_sheet.Rows); // linked to the existing row
+        Assert.Equal(0, _engine.CountPending());
+    }
+
+    [Fact]
+    public async Task OpsTheScriptDidNotReachStayPendingAndGoNextTime()
+    {
+        var a = Note("2026-12-02", "A");
+        var b = Note("2026-12-02", "B");
+        await Sync();
+        a.Text = "A2";
+        _store.Save(a);
+        b.Text = "B2";
+        _store.Save(b);
+        _sheet.MaxOpsPerCall = 1;
+
+        var r = await Sync();
+
+        Assert.True(r.More);
+        Assert.Equal(1, _sheet.Rows.Count(x => x.Text.EndsWith('2')));
+        Assert.Equal(1, _engine.CountPending()); // the second edit is not marked as synced
+        _sheet.MaxOpsPerCall = int.MaxValue;
+        await Sync();
+        Assert.Equal(["A2", "B2"], _sheet.Rows.Select(x => x.Text).Order());
+        Assert.Equal(0, _engine.CountPending());
+    }
     private sealed class FailingApply(FakeSheet inner) : ISheetsRemote
     {
         public Task<SheetsInfo> InfoAsync(CancellationToken ct) => inner.InfoAsync(ct);
-        public Task<List<SheetRow>> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct) => inner.ListAsync(tabs, ct);
-        public Task<List<SheetOpResult>> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct) => throw new SheetsRemoteException("timeout");
+        public Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct) => inner.ListAsync(tabs, ct);
+        public Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct) => throw new SheetsRemoteException("timeout");
     }
 }
 
@@ -442,6 +496,23 @@ public class AppsScriptRemoteTests
         Assert.Contains("Token", ex.Message);
     }
 
+    [Theory]
+    [InlineData("busy")]
+    [InlineData("Tempo limite do bloqueio: outro processo manteve o bloqueio por muito tempo.")]
+    public async Task BusyLockMeansTryAgainNotError(string error)
+    {
+        var body = System.Text.Json.JsonSerializer.Serialize(new { ok = false, error });
+        var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t", new HttpClient(new StubHandler(body)));
+        await Assert.ThrowsAsync<SheetsBusyException>(() => remote.ListAsync(["Dez26"], CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReadsTheMoreFlag()
+    {
+        var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t",
+            new HttpClient(new StubHandler("""{"ok":true,"rows":[],"more":true}""")));
+        Assert.True((await remote.ListAsync(["Dez26"], CancellationToken.None)).More);
+    }
     [Fact]
     public async Task HtmlPageMeansWrongDeployment()
     {

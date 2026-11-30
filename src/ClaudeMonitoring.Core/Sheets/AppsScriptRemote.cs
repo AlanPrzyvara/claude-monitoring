@@ -48,6 +48,10 @@ public sealed class AppsScriptRemote(string url, string token, HttpClient http) 
         if (node?["ok"]?.GetValue<bool>() != true)
         {
             var error = node?["error"]?.GetValue<string>() ?? "erro desconhecido";
+            if (error == "busy" || error.Contains("bloqueio", StringComparison.OrdinalIgnoreCase) || error.Contains("lock timeout", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new SheetsBusyException(); // older scripts report the lock timeout as an error message
+            }
             throw new SheetsRemoteException(error == "unauthorized" ? "Token recusado: copie o script de novo e reimplante." : "Erro no script: " + error);
         }
         return node!;
@@ -59,17 +63,19 @@ public sealed class AppsScriptRemote(string url, string token, HttpClient http) 
         return node.Deserialize<SheetsInfo>(Json) ?? new SheetsInfo();
     }
 
-    public async Task<List<SheetRow>> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct)
+    public async Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct)
     {
         var node = await CallAsync(new { token, action = "list", tabs }, ct);
-        return node["rows"]?.Deserialize<List<SheetRow>>(Json) ?? [];
+        return new SheetsList { Rows = node["rows"]?.Deserialize<List<SheetRow>>(Json) ?? [], More = More(node) };
     }
 
-    public async Task<List<SheetOpResult>> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct)
+    public async Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct)
     {
         var node = await CallAsync(new { token, action = "apply", ops }, ct);
-        return node["results"]?.Deserialize<List<SheetOpResult>>(Json) ?? [];
+        return new SheetsApplied { Results = node["results"]?.Deserialize<List<SheetOpResult>>(Json) ?? [], More = More(node) };
     }
+
+    private static bool More(JsonNode node) => node["more"] is JsonValue v && v.TryGetValue<bool>(out var b) && b;
 }
 
 /// <summary>The Apps Script source shipped with the app, with the shared token filled in.</summary>
