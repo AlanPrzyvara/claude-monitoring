@@ -396,3 +396,62 @@ public class AppsScriptSourceTests
         }
     }
 }
+
+public class AppsScriptRemoteTests
+{
+    /// <summary>Like Google: the POST answers 302 to another URL that serves the result to a GET.</summary>
+    [Fact]
+    public async Task FollowsTheRedirectAndParsesJson()
+    {
+        var port = Random.Shared.Next(42000, 48000);
+        var prefix = $"http://localhost:{port}/";
+        using var listener = new System.Net.HttpListener();
+        listener.Prefixes.Add(prefix);
+        listener.Start();
+        string? postedBody = null;
+        var server = Task.Run(async () =>
+        {
+            var post = await listener.GetContextAsync();
+            using (var r = new StreamReader(post.Request.InputStream)) postedBody = await r.ReadToEndAsync();
+            post.Response.StatusCode = 302;
+            post.Response.RedirectLocation = prefix + "echo?user_content_key=x";
+            post.Response.Close();
+            var get = await listener.GetContextAsync();
+            Assert.Equal("GET", get.Request.HttpMethod);
+            var json = """{"ok":true,"title":"Horas","tabs":[{"name":"Dez26","index":0,"headerOk":true,"defaultProject":"Projeto X"}]}"""u8.ToArray();
+            get.Response.ContentType = "application/json";
+            await get.Response.OutputStream.WriteAsync(json);
+            get.Response.Close();
+        });
+        using var http = new HttpClient();
+        var remote = new AppsScriptRemote(prefix + "exec", "tok", http);
+        var info = await remote.InfoAsync(CancellationToken.None);
+        await server;
+        Assert.Equal("Dez26", info.Tabs.Single().Name);
+        Assert.Equal("Projeto X", info.Tabs.Single().DefaultProject);
+        Assert.Contains("\"token\":\"tok\"", postedBody);
+        Assert.Contains("\"action\":\"info\"", postedBody);
+    }
+
+    [Fact]
+    public async Task UnauthorizedBecomesAFriendlyError()
+    {
+        var handler = new StubHandler("""{"ok":false,"error":"unauthorized"}""");
+        var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t", new HttpClient(handler));
+        var ex = await Assert.ThrowsAsync<SheetsRemoteException>(() => remote.InfoAsync(CancellationToken.None));
+        Assert.Contains("Token", ex.Message);
+    }
+
+    [Fact]
+    public async Task HtmlPageMeansWrongDeployment()
+    {
+        var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t", new HttpClient(new StubHandler("<html>login</html>")));
+        await Assert.ThrowsAsync<SheetsRemoteException>(() => remote.InfoAsync(CancellationToken.None));
+    }
+
+    private sealed class StubHandler(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(body) });
+    }
+}
