@@ -45,6 +45,7 @@ public sealed class TrayService : IDisposable
         });
 
         var menu = new MenuFlyout();
+        menu.Opening += (_, _) => _autostartItem.IsChecked = AutoStart.IsEnabled; // may have changed in Configurações
         menu.Items.Add(_toggleWindowItem);
         menu.Items.Add(new MenuFlyoutItem { Text = "Atualizar agora", Command = new RelayCommand(actions.RefreshNow) });
         menu.Items.Add(new MenuFlyoutItem { Text = "Tamanho original", Command = new RelayCommand(actions.ResetSize) });
