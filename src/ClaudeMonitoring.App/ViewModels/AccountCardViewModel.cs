@@ -8,8 +8,12 @@ namespace ClaudeMonitoring.App.ViewModels;
 
 public sealed partial class AccountCardViewModel : ObservableObject
 {
-    public AccountCardViewModel(AccountConfig account)
+    private readonly Func<string, UsageData?, DateTimeOffset, UsageForecastResult>? _forecast;
+
+    /// <param name="forecast">forecast provider (account id, current usage, reading time), see <see cref="UsageHistory.Forecast"/></param>
+    public AccountCardViewModel(AccountConfig account, Func<string, UsageData?, DateTimeOffset, UsageForecastResult>? forecast = null)
     {
+        _forecast = forecast;
         Account = account;
         Label = account.Label;
         BorderBrush = Theme.CardStroke;
@@ -27,6 +31,14 @@ public sealed partial class AccountCardViewModel : ObservableObject
     [ObservableProperty] public partial string WeeklyCaption { get; set; } = "semana";
     [ObservableProperty] public partial string SessionReset { get; set; } = "";
     [ObservableProperty] public partial string WeeklyReset { get; set; } = "";
+
+    /// <summary>"100% às 15:40" when the current pace fills the session before it renews, else "".</summary>
+    [ObservableProperty] public partial string SessionForecast { get; set; } = "";
+    [ObservableProperty] public partial Visibility SessionForecastVisibility { get; set; } = Visibility.Collapsed;
+
+    /// <summary>"100% sex 18:00" when the current pace fills the week before it renews, else "".</summary>
+    [ObservableProperty] public partial string WeeklyForecast { get; set; } = "";
+    [ObservableProperty] public partial Visibility WeeklyForecastVisibility { get; set; } = Visibility.Collapsed;
     [ObservableProperty] public partial bool IsStale { get; set; }
     [ObservableProperty] public partial string StatusText { get; set; } = "carregando…";
     [ObservableProperty] public partial string StatusGlyph { get; set; } = "\uE823";
@@ -74,6 +86,9 @@ public sealed partial class AccountCardViewModel : ObservableObject
             WeeklyCaption = UsageMath.WeeklyCaption(s.Usage.Weekly);
             SessionReset = s.Usage.Session?.ResetsAt is { } sr ? "renova " + UsageMath.Countdown(sr, now) : "sem janela ativa";
             WeeklyReset = s.Usage.Weekly?.ResetsAt is { } wr ? "renova " + UsageMath.WeekdayTime(wr) : "sem janela ativa";
+            ApplyForecast(s.Stale || _forecast is null
+                ? UsageForecastResult.None
+                : _forecast(Id, s.Usage, s.UpdatedAt ?? now), now);
             IsStale = s.Stale;
             RingsVisibility = Visibility.Visible;
             StaleVisibility = s.Stale ? Visibility.Visible : Visibility.Collapsed;
@@ -81,6 +96,7 @@ public sealed partial class AccountCardViewModel : ObservableObject
             StatusVisibility = Visibility.Collapsed;
             return;
         }
+        ApplyForecast(UsageForecastResult.None, now);
         RingsVisibility = Visibility.Collapsed;
         StatusVisibility = Visibility.Visible;
         StaleVisibility = Visibility.Collapsed;
@@ -91,5 +107,13 @@ public sealed partial class AccountCardViewModel : ObservableObject
             AccountStatus.LoginExpired => ("login expirado — " + (s.Message ?? UsageService.MsgOpenClaudeCode), "\uE8D7", Theme.Warning),
             _ => ("indisponível" + (string.IsNullOrEmpty(s.Message) ? "" : " — " + s.Message), "\uE7BA", Theme.Warning),
         };
+    }
+
+    private void ApplyForecast(UsageForecastResult f, DateTimeOffset now)
+    {
+        SessionForecast = f.SessionFullAt is { } sf && sf > now ? UsageForecast.SessionCaption(sf) : "";
+        SessionForecastVisibility = SessionForecast.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        WeeklyForecast = f.WeeklyFullAt is { } wf && wf > now ? UsageForecast.WeeklyCaption(wf) : "";
+        WeeklyForecastVisibility = WeeklyForecast.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 }

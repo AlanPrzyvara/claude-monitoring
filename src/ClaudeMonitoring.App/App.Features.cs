@@ -33,6 +33,8 @@ public partial class App
         if (_db is not null)
         {
             var db = _db;
+            SeedUsageHistory(db);
+            if (Services.DemoUsageHandler.Enabled) _usage!.UsageFetched += (account, data) => DemoBackfill(db, account.Id, data);
             _usage!.UsageFetched += (account, data) =>
             {
                 try
@@ -63,6 +65,54 @@ public partial class App
     }
 
     private partial UIElement? CreateNotesView(Database db);
+
+    private readonly HashSet<string> _demoBackfilled = [];
+
+    /// <summary>
+    /// Demo mode: invents 8 weeks of history once per account (forecast + "Pico semanal" have data at once).
+    /// Written to the database only with a separate data dir (CLAUDE_MONITORING_DATA_DIR), never the real one.
+    /// </summary>
+    private void DemoBackfill(Database db, string accountId, Core.Usage.UsageData data)
+    {
+        lock (_demoBackfilled)
+        {
+            if (!_demoBackfilled.Add(accountId)) return;
+        }
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            var rows = Services.DemoUsageHandler.Backfill(data, now);
+            foreach (var (at, d) in rows) ViewModel.History.Add(accountId, at, d);
+            var separateDir = !string.Equals(Path.GetFullPath(AppPaths.DataDir).TrimEnd('\\'), Path.GetFullPath(AppPaths.DefaultDataDir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+            var key = "demo.backfilled." + accountId;
+            if (!separateDir || db.GetValue(key) is not null) return;
+            foreach (var (at, d) in rows) db.AddUsageSample(accountId, at, d);
+            db.SetValue(key, "1");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("demo backfill failed", ex);
+        }
+    }
+
+    /// <summary>Loads the last day of samples so forecasts work right after start.</summary>
+    private void SeedUsageHistory(Database db)
+    {
+        try
+        {
+            var from = DateTimeOffset.UtcNow - Core.Usage.UsageHistory.Retention;
+            foreach (var r in db.LoadUsageSamples(from.ToUnixTimeMilliseconds()))
+            {
+                ViewModel.History.Add(r.Account, DateTimeOffset.FromUnixTimeMilliseconds(r.Ts),
+                    r.SessionPct, r.SessionResetsAt is { } sr ? DateTimeOffset.FromUnixTimeMilliseconds(sr) : null,
+                    r.WeeklyPct, r.WeeklyResetsAt is { } wr ? DateTimeOffset.FromUnixTimeMilliseconds(wr) : null);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Error("usage history seed failed", ex);
+        }
+    }
 
     partial void OnFeaturesStarted();
 

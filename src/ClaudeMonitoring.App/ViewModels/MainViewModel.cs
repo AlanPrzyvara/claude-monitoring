@@ -9,6 +9,9 @@ public sealed partial class MainViewModel : ObservableObject
 {
     public ObservableCollection<AccountCardViewModel> Accounts { get; } = [];
 
+    /// <summary>Recent readings per account, for the "100% às …" forecasts (fed by the app on every fetch).</summary>
+    public UsageHistory History { get; } = new();
+
     [ObservableProperty] public partial string? RecommendedId { get; set; }
 
     /// <summary>"Efeitos de destaque" (Aparência).</summary>
@@ -40,7 +43,7 @@ public sealed partial class MainViewModel : ObservableObject
             var existing = Accounts.FirstOrDefault(c => c.Id == accounts[i].Id);
             if (existing is null)
             {
-                existing = new AccountCardViewModel(accounts[i]);
+                existing = new AccountCardViewModel(accounts[i], History.Forecast);
                 existing.Apply(stateFor(accounts[i].Id));
                 Accounts.Insert(Math.Min(i, Accounts.Count), existing);
             }
