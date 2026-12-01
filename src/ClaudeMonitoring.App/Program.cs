@@ -9,6 +9,9 @@ public static class Program
 {
     public const string InstanceKey = "ClaudeMonitoring.Main";
 
+    /// <summary>Passed by App.Restart: wait for the old instance to exit instead of redirecting to it.</summary>
+    public const string RestartedArg = "--restarted";
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -19,6 +22,7 @@ public static class Program
 
         WinRT.ComWrappersSupport.InitializeComWrappers();
 
+        if (args.Contains(RestartedArg)) WaitForPreviousInstance();
         if (RedirectToExistingInstance())
         {
             return 0;
@@ -31,6 +35,24 @@ public static class Program
             _ = new App();
         });
         return 0;
+    }
+
+    private static void WaitForPreviousInstance()
+    {
+        var until = DateTime.UtcNow.AddSeconds(45);
+        try
+        {
+            while (DateTime.UtcNow < until)
+            {
+                var instance = AppInstance.FindOrRegisterForKey(InstanceKey);
+                if (instance.IsCurrent) return; // registered: RedirectToExistingInstance finds itself and wires activation
+                Thread.Sleep(250);
+            }
+        }
+        catch (Exception ex)
+        {
+            Core.Log.Error("restart wait failed", ex);
+        }
     }
 
     private static bool RedirectToExistingInstance()

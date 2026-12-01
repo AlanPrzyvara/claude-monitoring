@@ -38,6 +38,7 @@ public sealed partial class AccountsWindow : Window
     private readonly UIElement _aboutPage;
     private readonly UIElement _sheetsPage;
     private readonly UIElement _generalPage;
+    private readonly UIElement _dataPage;
     private readonly List<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton> _sections;
     private readonly ScrollViewer _scroller;
 
@@ -64,14 +65,15 @@ public sealed partial class AccountsWindow : Window
         _aboutPage = new AboutPage(app);
         _sheetsPage = new SheetsPage(app);
         _generalPage = new GeneralPage(app);
+        _dataPage = new DataPage(app);
 
         var page = new StackPanel { Spacing = 14 };
         var title = Theme.Text("Configurações", "DisplayTextStyle");
         title.FontSize = 24;
         page.Children.Add(title);
-        var (track, items) = Theme.Segmented(["Geral", "Aparência", "Contas", "Atalhos", "Google Sheets", "Sobre"], 1,
-            i => ShowSection(i switch { 0 => "general", 2 => "accounts", 3 => "shortcuts", 4 => "sheets", 5 => "about", _ => "appearance" }),
-            weights: [0.8, 1, 0.9, 0.9, 1.3, 0.8]);
+        var (track, items) = Theme.Segmented(["Geral", "Aparência", "Contas", "Atalhos", "Sheets", "Dados", "Sobre"], 1,
+            i => ShowSection(i switch { 0 => "general", 2 => "accounts", 3 => "shortcuts", 4 => "sheets", 5 => "data", 6 => "about", _ => "appearance" }),
+            weights: [0.85, 1.1, 0.9, 0.9, 0.85, 0.8, 0.8]);
         _sections = items;
         track.HorizontalAlignment = HorizontalAlignment.Left;
         track.Width = 584;
@@ -94,10 +96,10 @@ public sealed partial class AccountsWindow : Window
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(IntPtr hwnd);
 
-    /// <summary>Shows "general", "appearance", "accounts", "shortcuts", "sheets" or "about".</summary>
+    /// <summary>Shows "general", "appearance", "accounts", "shortcuts", "sheets", "data" or "about".</summary>
     public void ShowSection(string section)
     {
-        var index = section switch { "general" => 0, "accounts" => 2, "shortcuts" => 3, "sheets" => 4, "about" => 5, _ => 1 };
+        var index = section switch { "general" => 0, "accounts" => 2, "shortcuts" => 3, "sheets" => 4, "data" => 5, "about" => 6, _ => 1 };
         Theme.Select(_sections, index);
         _sectionHost.Child = index switch
         {
@@ -105,7 +107,8 @@ public sealed partial class AccountsWindow : Window
             2 => _accountsPage,
             3 => _shortcutsPage,
             4 => _sheetsPage,
-            5 => _aboutPage,
+            5 => _dataPage,
+            6 => _aboutPage,
             _ => _appearancePage,
         };
         _scroller.ChangeView(null, 0, null, true);

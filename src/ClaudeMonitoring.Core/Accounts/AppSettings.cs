@@ -65,6 +65,7 @@ public sealed class AppSettings
     public AppearanceSettings Appearance { get; set; } = new();
     public List<ShortcutBinding> Shortcuts { get; set; } = [];
     public Sheets.SheetsSettings Sheets { get; set; } = new();
+    public Storage.BackupSettings Backup { get; set; } = new();
 
     /// <summary>Dashboard window bounds (physical pixels), null = default.</summary>
     public int[]? DashboardBounds { get; set; }
@@ -86,6 +87,8 @@ public sealed class AppSettings
         if (WindowPlacement is { IsValid: false }) WindowPlacement = null; // falls back to WindowX/WindowY
         Appearance ??= new AppearanceSettings();
         Appearance.Normalize();
+        Backup ??= new Storage.BackupSettings();
+        Backup.Keep = Math.Clamp(Backup.Keep, Storage.BackupSettings.MinKeep, Storage.BackupSettings.MaxKeep);
         Shortcuts = ClaudeMonitoring.Core.Accounts.Shortcuts.Normalize(Shortcuts);
         Sheets ??= new Sheets.SheetsSettings();
         Sheets.Normalize();

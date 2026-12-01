@@ -19,6 +19,7 @@ public partial class App
 
     partial void OnServicesStartingCore()
     {
+        ApplyPendingRestore();
         try
         {
             _db = Database.OpenDefault();
@@ -51,6 +52,7 @@ public partial class App
             hoursContent = _hoursView;
             notesContent = CreateNotesView(db) ?? notesContent;
             _hours.Start();
+            StartBackups();
         }
         else
         {
@@ -125,6 +127,7 @@ public partial class App
     partial void OnExitingCore()
     {
         OnFeaturesExiting();
+        _backupTimer?.Dispose();
         FlushNotes();
         try
         {

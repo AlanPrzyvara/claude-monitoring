@@ -73,9 +73,9 @@ public sealed partial class GeneralPage : UserControl
         };
     }
 
-    private static ToggleSwitch NewSwitch() => new() { OnContent = "Ligado", OffContent = "Desligado", MinWidth = 0 };
+    internal static ToggleSwitch NewSwitch() => new() { OnContent = "Ligado", OffContent = "Desligado", MinWidth = 0 };
 
-    private static Grid SwitchRow(string title, string caption, ToggleSwitch toggle)
+    internal static Grid SwitchRow(string title, string caption, ToggleSwitch toggle)
     {
         var g = new Grid { ColumnSpacing = 12 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });

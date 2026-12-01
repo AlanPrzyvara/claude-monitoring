@@ -186,6 +186,39 @@ public sealed partial class Database : IDisposable
         cmd.ExecuteNonQuery();
     });
 
+    /// <summary>Consistent copy of the whole database into <paramref name="path"/> (SQLite online backup).</summary>
+    public void BackupTo(string path) => Locked(c =>
+    {
+        using var dst = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path,
+            Mode = SqliteOpenMode.ReadWriteCreate,
+            Pooling = false,
+        }.ToString());
+        dst.Open();
+        c.BackupDatabase(dst);
+        BackupStore.MakeSelfContained(dst);
+    });
+
+    /// <summary>Row counts for the diagnostics page.</summary>
+    public Dictionary<string, long> TableCounts(params string[] tables) => Locked(c =>
+    {
+        var d = new Dictionary<string, long>();
+        foreach (var t in tables)
+        {
+            try
+            {
+                using var cmd = Cmd(c, $"SELECT count(*) FROM \"{t.Replace("\"", "")}\"");
+                d[t] = (long)(cmd.ExecuteScalar() ?? 0L);
+            }
+            catch (SqliteException)
+            {
+                d[t] = -1;
+            }
+        }
+        return d;
+    });
+
     public void Dispose()
     {
         lock (_gate)
