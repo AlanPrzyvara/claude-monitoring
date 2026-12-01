@@ -243,36 +243,76 @@ public sealed partial class NotesView : UserControl
         };
         var row = new Row { Line = line, Root = host, Check = check, Bullet = bullet, Box = box };
 
-        host.PointerEntered += (_, _) => { if (!ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), box)) host.Background = Theme.SubtlePressed; };
-        host.PointerExited += (_, _) => { if (!ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), box)) host.Background = Theme.Transparent; };
-        box.GotFocus += (_, _) =>
-        {
-            host.Background = Theme.SubtleHover;
-            box.PlaceholderText = Placeholder;
-        };
-        box.LostFocus += (_, _) =>
-        {
-            host.Background = Theme.Transparent;
-            UpdatePlaceholders();
-        };
-        check.Click += (_, _) =>
-        {
-            line.Checked = check.IsChecked == true;
-            ApplyStyle(row);
-            MarkEdited();
-        };
-        box.TextChanged += (_, _) =>
-        {
-            if (line.Text == box.Text) return;
-            line.Text = box.Text;
-            ApplyStyle(row);
-            MarkEdited();
-        };
-        box.PreviewKeyDown += (_, e) => OnKey(row, e);
+        // The handlers find their row from the sender (RowOf) instead of capturing host / box / check / row: an element
+        // whose own handler points back at it is never freed, and every rebuilt checklist stayed in memory.
+        host.PointerEntered += OnRowPointerEntered;
+        host.PointerExited += OnRowPointerExited;
+        box.GotFocus += OnBoxGotFocus;
+        box.LostFocus += OnBoxLostFocus;
+        check.Click += OnCheckClick;
+        box.TextChanged += OnBoxTextChanged;
+        box.PreviewKeyDown += OnBoxKey;
         ApplyStyle(row);
         _lines.Children.Insert(index, host);
         _rows.Insert(index, row);
         return row;
+    }
+
+    /// <summary>The live row that owns an element (its host border, text box or check box).</summary>
+    private Row? RowOf(object sender)
+    {
+        foreach (var r in _rows)
+        {
+            if (ReferenceEquals(r.Root, sender) || ReferenceEquals(r.Box, sender) || ReferenceEquals(r.Check, sender)) return r;
+        }
+        return null;
+    }
+
+    private void OnRowPointerEntered(object sender, PointerRoutedEventArgs e)
+    {
+        var host = (Border)sender;
+        if (RowOf(sender) is not { } row || !ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), row.Box)) host.Background = Theme.SubtlePressed;
+    }
+
+    private void OnRowPointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        var host = (Border)sender;
+        if (RowOf(sender) is not { } row || !ReferenceEquals(FocusManager.GetFocusedElement(XamlRoot), row.Box)) host.Background = Theme.Transparent;
+    }
+
+    private void OnBoxGotFocus(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row) row.Root.Background = Theme.SubtleHover;
+        ((TextBox)sender).PlaceholderText = Placeholder;
+    }
+
+    private void OnBoxLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row) row.Root.Background = Theme.Transparent;
+        UpdatePlaceholders();
+    }
+
+    private void OnCheckClick(object sender, RoutedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        row.Line.Checked = row.Check.IsChecked == true;
+        ApplyStyle(row);
+        MarkEdited();
+    }
+
+    private void OnBoxTextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (RowOf(sender) is not { } row) return;
+        var text = ((TextBox)sender).Text;
+        if (row.Line.Text == text) return;
+        row.Line.Text = text;
+        ApplyStyle(row);
+        MarkEdited();
+    }
+
+    private void OnBoxKey(object sender, KeyRoutedEventArgs e)
+    {
+        if (RowOf(sender) is { } row) OnKey(row, e);
     }
 
     private void UpdatePlaceholders()
