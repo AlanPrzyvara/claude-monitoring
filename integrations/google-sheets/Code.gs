@@ -5,6 +5,8 @@
  * Implantar › Nova implantação › App da Web › Executar como: eu · Quem pode acessar: Qualquer pessoa.
  * The app talks to it with POST JSON {token, action, ...}; requests without the right token are refused.
  * The Web App URL + this token give write access to the sheet: keep both private.
+ * Optional, for a fast first import: Serviços (+) › Google Sheets API › Adicionar, then deploy a new version
+ * (Implantar › Gerenciar implantações › Editar › Nova versão). Rows are then tagged in batches instead of one by one.
  *
  * Sheet layout (one tab per month, e.g. "Dez26"):
  *   row 1  header  A Data | B Colaborador | C Projeto | D Nome da task | E Link da task | F Tempo gasto
@@ -211,14 +213,66 @@ function setId_(s, rowIndex, id) {
   }
 }
 
+// ---------- fast tagging (optional Advanced Service "Google Sheets API") ----------
+// addDeveloperMetadata costs one round trip per row (~0.5 s). With the Advanced Service enabled in the Apps Script
+// project the global "Sheets" exists and all untagged rows of a tab are tagged with one batchUpdate per chunk.
+
+var BATCH_SIZE = 500;
+
+function fastTagging_() {
+  return typeof Sheets !== 'undefined' && !!Sheets && !!Sheets.Spreadsheets && typeof Sheets.Spreadsheets.batchUpdate === 'function';
+}
+
+/**
+ * Tags rows of a tab with ids through the Sheets API. pending: [{ rowIndex, id }]. Returns how many (from the start
+ * of the list) were tagged; the rest must go through setId_ (API unavailable or a chunk failed).
+ */
+function setIdsBatch_(s, pending) {
+  if (!pending.length || !fastTagging_()) return 0;
+  var done = 0;
+  try {
+    var ssId = SpreadsheetApp.getActiveSpreadsheet().getId();
+    var sheetId = s.sheet.getSheetId();
+    for (var i = 0; i < pending.length; i += BATCH_SIZE) {
+      var chunk = pending.slice(i, i + BATCH_SIZE);
+      var requests = chunk.map(function (p) {
+        return {
+          createDeveloperMetadata: {
+            developerMetadata: {
+              metadataKey: ID_KEY,
+              metadataValue: p.id,
+              // whole row p.rowIndex (zero-based, end exclusive), like getRange('r:r').addDeveloperMetadata
+              location: { dimensionRange: { sheetId: sheetId, dimension: 'ROWS', startIndex: p.rowIndex - 1, endIndex: p.rowIndex } },
+              visibility: 'DOCUMENT'
+            }
+          }
+        };
+      });
+      Sheets.Spreadsheets.batchUpdate({ requests: requests }, ssId);
+      done += chunk.length;
+    }
+  } catch (err) {
+    // fall back to one call per row for what is left
+  }
+  if (s.ids) {
+    for (var k = 0; k < done; k++) {
+      s.ids.byRow[pending[k].rowIndex] = pending[k].id;
+      s.ids.byId[pending[k].id] = pending[k].rowIndex;
+    }
+  }
+  return done;
+}
+
 /** Row with this id anywhere in the spreadsheet (used when it is not in the expected tab). */
 function findRowById_(id) {
   var found = SpreadsheetApp.getActiveSpreadsheet().createDeveloperMetadataFinder().withKey(ID_KEY).withValue(id).find();
   for (var i = 0; i < found.length; i++) {
     var loc = found[i].getLocation();
-    if (loc.getLocationType() === SpreadsheetApp.DeveloperMetadataLocationType.ROW) {
-      return { sheet: loc.getSheet(), row: loc.getRow().getRow() };
-    }
+    if (loc.getLocationType() !== SpreadsheetApp.DeveloperMetadataLocationType.ROW) continue;
+    // for a ROW location getSheet() is null (it is only set for SHEET locations): the sheet comes from the row range
+    var range = loc.getRow();
+    var sheet = range ? range.getSheet() : null;
+    if (sheet) return { sheet: sheet, row: range.getRow() };
   }
   return null;
 }
@@ -269,7 +323,7 @@ function info_(light) {
   var tabs = ss.getSheets().map(function (sh, i) {
     return light ? { name: sh.getName(), index: i } : tabInfo_(sh, i);
   });
-  return { ok: true, title: ss.getName(), tabs: tabs };
+  return { ok: true, title: ss.getName(), tabs: tabs, fastTagging: fastTagging_() };
 }
 
 /**
@@ -283,6 +337,8 @@ function list_(tabNames, targetName) {
   var rows = [];
   var more = false;
   var tagged = 0;
+  var dropped = {}; // indexes in rows of rows left untagged for the next call
+  var fast = fastTagging_();
   tabNames.forEach(function (name) {
     var sheet = ss.getSheetByName(name);
     if (!sheet) return;
@@ -291,6 +347,7 @@ function list_(tabNames, targetName) {
     var shown = s.range.getDisplayValues();
     var ids = ids_(s);
     var currentDate = null;
+    var pending = []; // untagged rows for the fast path: { rowIndex, id, item }
     for (var i = 1; i < s.values.length; i++) {
       var rowIndex = i + 1;
       var row = s.values[i];
@@ -300,7 +357,11 @@ function list_(tabNames, targetName) {
       if (isDate_(row[0])) currentDate = row[0];
       if (kind !== 'data' || !currentDate) continue;
       var id = ids.byRow[rowIndex];
-      if (!id) {
+      var isPending = false;
+      if (!id && fast) {
+        id = Utilities.getUuid();
+        isPending = true;
+      } else if (!id) {
         // out of time: leave the row for the next call (always tag at least one, so it progresses)
         if (tagged > 0 && overBudget_()) {
           more = true;
@@ -310,6 +371,7 @@ function list_(tabNames, targetName) {
         setId_(s, rowIndex, id);
         tagged++;
       }
+      if (isPending) pending.push({ rowIndex: rowIndex, id: id, item: rows.length });
       rows.push({
         id: id,
         tab: name,
@@ -321,7 +383,20 @@ function list_(tabNames, targetName) {
         durationMinutes: minutesOf_(shown[i][5])
       });
     }
+    // fast path: all new ids of the tab in one batch; whatever it could not tag goes row by row (within the budget)
+    var done = setIdsBatch_(s, pending);
+    if (done > 0) tagged += done;
+    pending.slice(done).forEach(function (p) {
+      if (tagged > 0 && overBudget_()) {
+        more = true;
+        dropped[p.item] = true;
+        return;
+      }
+      setId_(s, p.rowIndex, p.id);
+      tagged++;
+    });
   });
+  if (Object.keys(dropped).length) rows = rows.filter(function (r, i) { return !dropped[i]; });
   var result = { ok: true, rows: rows, more: more, tabs: sheets.map(function (sh, i) { return { name: sh.getName(), index: i }; }) };
   if (targetName) {
     var target = ss.getSheetByName(targetName);
@@ -502,12 +577,12 @@ function apply_(ops) {
     try {
       if (op.op === 'delete') {
         var at = findRow_(op.id, op.tab);
-        if (at) deleteRow_(at.sheet, at.row, tz);
+        if (at && at.sheet) deleteRow_(at.sheet, at.row, tz);
         results.push({ ref: op.ref, id: op.id, ok: true });
         return;
       }
       var target = op.id ? findRow_(op.id, op.tab) : null;
-      if (target) {
+      if (target && target.sheet) {
         write_(target.sheet, target.row, op, false, tz);
         results.push({ ref: op.ref, id: op.id, tab: target.sheet.getName(), rowIndex: target.row, ok: true });
         return;

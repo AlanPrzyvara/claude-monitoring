@@ -16,8 +16,9 @@ const WHITE = ['#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff']
 function cell(v = '', bg = '#ffffff', fmt = '') { return { v, bg, fmt }; }
 
 class Sheet {
-  constructor(book, name) { this.book = book; this.name = name; this.rows = []; this.merges = []; this.meta = []; }
+  constructor(book, name) { this.book = book; this.name = name; this.rows = []; this.merges = []; this.meta = []; this.id = 1000 + book.sheets.length; }
   getName() { return this.name; }
+  getSheetId() { return this.id; }
   ensure(r) { while (this.rows.length < r) this.rows.push(Array.from({ length: COLS }, () => cell())); }
   getLastRow() {
     for (let r = this.rows.length; r >= 1; r--) if (this.rows[r - 1].some(c => c.v !== '' && c.v !== null)) return r;
@@ -51,6 +52,7 @@ class Range {
   cells() { const out = []; for (let i = 0; i < this.nr; i++) out.push(this.sheet.rows[this.r - 1 + i].slice(this.c - 1, this.c - 1 + this.nc)); return out; }
   getRow() { return this.r; }
   getNumRows() { return this.nr; }
+  getSheet() { return this.sheet; }
   getValues() { return this.cells().map(row => row.map(x => x.v)); }
   getBackgrounds() { return this.cells().map(row => row.map(x => x.bg)); }
   getDisplayValues() {
@@ -104,16 +106,63 @@ class Finder {
   constructor(items) { this.items = items; }
   withKey(k) { return new Finder(this.items.filter(x => x.m.key === k)); }
   withValue(v) { return new Finder(this.items.filter(x => x.m.value === v)); }
+  // Like Apps Script: for a ROW location getSheet() is null (only SHEET locations have it); the sheet is reached through
+  // getRow(), a whole-row Range. m.noSheet simulates a location whose range has no sheet.
   find() {
     return this.items.map(({ m, sheet }) => ({
       getValue: () => m.value,
-      getLocation: () => ({ getLocationType: () => 'ROW', getRow: () => ({ getRow: () => m.row }), getSheet: () => sheet }),
+      getLocation: () => ({
+        getLocationType: () => 'ROW',
+        getRow: () => ({ getRow: () => m.row, getNumRows: () => 1, getSheet: () => (m.noSheet ? null : sheet) }),
+        getSheet: () => null,
+      }),
     }));
   }
 }
 
 countCalls(Sheet, SHEET_CALLS, s => s.book);
 countCalls(Range, RANGE_CALLS, r => r.sheet.book);
+
+const SPREADSHEET_ID = 'sheet-file-1';
+
+/**
+ * Advanced Service "Google Sheets API" (global Sheets), only createDeveloperMetadata requests of batchUpdate. Checks the
+ * request shape of the Sheets API v4 strictly (bad shapes are recorded in book.batchErrors and throw).
+ * opts: true | { fail: true } (always throws) | { failAfter: n } (n calls succeed, then it throws).
+ */
+function sheetsApi(book, opts) {
+  opts = opts === true ? {} : opts;
+  book.batchCalls = 0;
+  book.batchErrors = [];
+  const check = (ok, msg) => { if (!ok) { book.batchErrors.push(msg); throw new Error(msg); } };
+  return {
+    Spreadsheets: {
+      batchUpdate(resource, spreadsheetId) {
+        book.calls = (book.calls || 0) + 1;
+        if (opts.fail || (opts.failAfter !== undefined && book.batchCalls >= opts.failAfter)) throw new Error('API call failed');
+        book.batchCalls++;
+        check(spreadsheetId === SPREADSHEET_ID, `bad spreadsheetId ${spreadsheetId}`);
+        check(resource && Array.isArray(resource.requests) && resource.requests.length > 0, 'requests missing');
+        check(resource.requests.length <= 500, 'too many requests in one batch');
+        const adds = resource.requests.map(req => {
+          check(Object.keys(req).join() === 'createDeveloperMetadata', `unexpected request ${Object.keys(req)}`);
+          const md = req.createDeveloperMetadata.developerMetadata;
+          check(md && typeof md.metadataKey === 'string' && typeof md.metadataValue === 'string', 'key/value missing');
+          check(md.visibility === 'DOCUMENT', 'visibility must be DOCUMENT');
+          check(md.metadataId === undefined && md.location && md.location.locationType === undefined, 'read-only field set');
+          check(Object.keys(md.location).join() === 'dimensionRange', 'location must be a dimensionRange only');
+          const d = md.location.dimensionRange;
+          const sheet = book.sheets.find(s => s.id === d.sheetId);
+          check(sheet, `unknown sheetId ${d.sheetId}`);
+          check(d.dimension === 'ROWS' && Number.isInteger(d.startIndex) && d.endIndex === d.startIndex + 1 && d.startIndex >= 0, 'must be a single row');
+          return { sheet, m: { key: md.metadataKey, value: md.metadataValue, row: d.startIndex + 1 } };
+        });
+        adds.forEach(({ sheet, m }) => sheet.meta.push(m)); // all or nothing, like the real batchUpdate
+        return { spreadsheetId, replies: adds.map(() => ({ createDeveloperMetadata: {} })) };
+      },
+    },
+  };
+}
 
 function makeBook() {
   const book = { sheets: [] };
@@ -130,6 +179,7 @@ function load(book, token = 'secret', opts = {}) {
         getSheets: () => book.sheets,
         getSheetByName: n => book.sheets.find(s => s.name === n) || null,
         getName: () => 'Horas',
+        getId: () => SPREADSHEET_ID,
         getSpreadsheetTimeZone: () => 'UTC',
         createDeveloperMetadataFinder: () => { book.calls = (book.calls || 0) + 1; return new Finder(book.sheets.flatMap(s => s.meta.map(m => ({ m, sheet: s })))); },
       }),
@@ -145,6 +195,7 @@ function load(book, token = 'secret', opts = {}) {
     ContentService: { createTextOutput: s => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
   };
   if (opts.budgetMs !== undefined) ctx.CM_BUDGET_MS = opts.budgetMs;
+  if (opts.sheetsApi) ctx.Sheets = sheetsApi(book, opts.sheetsApi);
   vm.createContext(ctx);
   vm.runInContext(SOURCE, ctx);
   return (req, tok = token) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ token: tok, ...req }) } }).s);
@@ -170,5 +221,12 @@ function sampleTab(book, name = 'Dez26') {
   return s;
 }
 
+/** Tab with a header and n untagged normal data rows (a month imported for the first time). */
+function bigTab(book, n, name = 'Dez26') {
+  const s = book.add(name);
+  row(s, 1, ['Data', 'Colaborador', 'Projeto', 'Nome da task', 'Link da task', 'Tempo gasto'], Array(6).fill('#000000'));
+  for (let i = 0; i < n; i++) row(s, i + 2, [new Date(2026, 11, 1 + (i % 28)), '', 'Projeto X', 'nota ' + i, '', 30 / 1440], BLUE);
+  return s;
+}
 
-module.exports = { makeBook, load, sampleTab, isDate, BLUE, RED, WHITE, COLS };
+module.exports = { makeBook, load, sampleTab, bigTab, isDate, BLUE, RED, WHITE, COLS };
