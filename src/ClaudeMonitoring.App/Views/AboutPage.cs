@@ -6,7 +6,7 @@ using Microsoft.UI.Xaml.Media;
 
 namespace ClaudeMonitoring.App.Views;
 
-/// <summary>"Sobre": version, repository link and update check.</summary>
+/// <summary>"Sobre": version, repository link, update check and diagnostics.</summary>
 public sealed partial class AboutPage : UserControl
 {
     private readonly App _app;
@@ -56,10 +56,7 @@ public sealed partial class AboutPage : UserControl
         upd.Children.Add(_status);
         root.Children.Add(Theme.Card(upd, new Thickness(16, 14, 16, 16)));
 
-        root.Children.Add(AccountsWindow.Header("Dados"));
-        root.Children.Add(Theme.Card(AccountsWindow.Note(
-            $"Suas notas, horas e configurações ficam em {AppPaths.DataDir}. Desinstalar o app (Configurações do Windows › Aplicativos) não apaga essa pasta."),
-            new Thickness(16, 14, 16, 16)));
+        AddDiagnostics(root); // AboutPage.Diagnostics.cs
 
         Content = root;
         if (app.Updates is { } u) u.Changed += () => DispatcherQueue.TryEnqueue(Refresh);
