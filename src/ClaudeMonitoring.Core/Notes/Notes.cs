@@ -218,6 +218,20 @@ public sealed class NotesStore(Database db)
         Changed?.Invoke(source);
     }
 
+    /// <summary>
+    /// Copies an entry to the same day (spreadsheet "duplicar"). The copy keeps the order of the original, so it is
+    /// listed right after it (ties are broken by id) both in the sheet and, for a live entry, in the checklist.
+    /// </summary>
+    public NoteLine Duplicate(NoteLine line, object? source = null)
+    {
+        var copy = line.Clone();
+        copy.Id = 0;
+        if (string.IsNullOrEmpty(copy.Date)) copy.Date = NotesLogic.DayKey(DateTime.Today);
+        db.UpsertNoteEntry(copy);
+        Changed?.Invoke(source);
+        return copy;
+    }
+
     /// <summary>Appends a note to today's checklist (quick note).</summary>
     public NoteLine AddQuick(string text, int? durationMinutes, ExtraType extra, DateTime todayLocal, object? source = null)
     {
