@@ -100,7 +100,13 @@ public sealed partial class MainWindow : Window
         ContentPanel.SizeChanged += (_, _) => ResizeToContent();
         RootGrid.Loaded += (_, _) =>
         {
-            if (RootGrid.XamlRoot is { } root) root.Changed += (_, _) => ResizeToContent();
+            if (RootGrid.XamlRoot is not { } root) return;
+            _lastRasterScale = root.RasterizationScale;
+            root.Changed += (sender, _) =>
+            {
+                ResizeToContent();
+                OnRasterScaleChanged(sender.RasterizationScale);
+            };
         };
         RootGrid.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler(OnPointerPressed), false);
         RootGrid.PointerMoved += OnPointerMoved;
@@ -116,10 +122,14 @@ public sealed partial class MainWindow : Window
         UpdatePinVisual();
         UpdateStatusDot();
         ApplyCompact();
+        StartDisplayWatch();
+        ApplyFullscreenSetting();
         Closed += (_, _) =>
         {
             _captionTimer.Stop();
             _resizeTimer.Stop();
+            _replaceTimer?.Stop();
+            StopFullscreenWatch();
         };
     }
 
@@ -206,6 +216,7 @@ public sealed partial class MainWindow : Window
 
     public void ShowWindow(bool activate = true)
     {
+        OnUserShown();
         if (!_positioned) PlaceInitially();
         if (activate)
         {
@@ -229,6 +240,7 @@ public sealed partial class MainWindow : Window
 
     public void HideWindow()
     {
+        _autoHide.UserHidden(); // stays hidden when a fullscreen app ends
         AppWindow.Hide();
         _settings.WindowVisible = false;
         _saveSettings();
@@ -317,20 +329,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void PlaceInitially()
-    {
-        _positioned = true;
-        var size = AppWindow.Size;
-        if (_settings.WindowX is { } x && _settings.WindowY is { } y)
-        {
-            AppWindow.Move(ClampToWorkArea(new PointInt32((int)x, (int)y), size));
-            return;
-        }
-        var work = DisplayArea.Primary.WorkArea;
-        var scaledMargin = (int)(EdgeMargin * Scale);
-        AppWindow.Move(new PointInt32(work.X + work.Width - size.Width - scaledMargin, work.Y + scaledMargin));
-    }
-
     private static PointInt32 ClampToWorkArea(PointInt32 pos, SizeInt32 size)
     {
         var area = DisplayArea.GetFromRect(new RectInt32(pos.X, pos.Y, size.Width, size.Height), DisplayAreaFallback.Nearest);
@@ -403,9 +401,7 @@ public sealed partial class MainWindow : Window
         _pressed = false;
         var pos = ClampToWorkArea(AppWindow.Position, AppWindow.Size);
         AppWindow.Move(pos);
-        _settings.WindowX = pos.X;
-        _settings.WindowY = pos.Y;
-        _saveSettings();
+        SavePlacement(pos);
     }
 
     private void HandleClick(DependencyObject? source)

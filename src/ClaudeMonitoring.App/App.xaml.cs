@@ -156,6 +156,13 @@ public partial class App : Application
 
     public void BringToFront() => _window?.ShowWindow();
 
+    /// <summary>Saves and applies <see cref="AppSettings.HideInFullscreen"/> (live).</summary>
+    public void FullscreenSettingChanged()
+    {
+        SaveSettings();
+        _window?.ApplyFullscreenSetting();
+    }
+
     private void OnRefreshRequested(string? accountId) => _ = _usage?.RefreshAllAsync(ignoreBackoff: true);
 
     public void RefreshNow() => _ = _usage?.RefreshAllAsync(ignoreBackoff: true);
