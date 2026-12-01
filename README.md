@@ -93,7 +93,12 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   - **Tamanho ajustável** de 60% a 250%: em *Configurações › Aparência › Tamanho da janela* ou com
     **Ctrl + roda do mouse** sobre a janela.
   - Clique no fundo atualiza tudo (no máximo a cada 10 s); clique num cartão atualiza (a cada 5 s).
-  - Posição, tamanho, modo compacto e fixação são lembrados.
+  - **Previsão**: no ritmo atual, mostra quando a sessão (ou a semana) chega a 100% — ex.: `100% às 16:47` — se
+    isso acontecer antes de renovar.
+  - **Some sozinha com um app em tela cheia** (jogo, vídeo, apresentação) no mesmo monitor e volta depois
+    (*Configurações › Geral*, ligado por padrão).
+  - Posição (por monitor — volta ao mesmo canto de cada tela; se o monitor sumir, vai para o principal), tamanho,
+    modo compacto e fixação são lembrados.
 - **Aparência personalizável** (engrenagem › *Aparência*), aplicada na hora:
   - Fundo **Acrílico** (desfoque), **Transparente** (vê-se o que está atrás, sem desfoque), **Mica** ou **Sólido**;
     opacidade do fundo e cor do fundo (predefinições ou seletor de cor).
@@ -106,8 +111,9 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   Atualizar agora, Tamanho original, Contas e login… (abre *Configurações › Contas*),
   Ativar/Desativar rastreamento de horas…,
   Iniciar com o Windows, Notificação de teste, Sair. Fechar a janela só a esconde.
-- **Notificações** ao chegar em 80% (sessão ou semana), uma vez por janela de uso, sugerindo outra conta com
-  folga; e um aviso quando a janela renova.
+- **Notificações** ao chegar nas porcentagens escolhidas em *Configurações › Geral* (50/80/90/95%, padrão 80%;
+  sessão ou semana), uma vez por janela de uso, sugerindo outra conta com folga; um aviso quando a janela renova; e,
+  opcional, um **aviso de previsão** quando a sessão vai chegar a 100% em menos de 30 minutos.
 - **Nota rápida com atalho global** — padrão **Win + J** (mude em *Configurações › Atalhos*): copia o texto selecionado
   no app em primeiro plano (simula Ctrl+C e depois devolve o que estava na área de transferência; sem seleção, usa o
   texto da área de transferência) e abre uma janelinha para salvar nas notas de hoje, com duração (`hh:mm`, opcional)
@@ -115,10 +121,15 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   estiver em uso pelo Windows ou por outro app, o app avisa e você escolhe outra. Também dá para definir um atalho
   para mostrar/ocultar a janela.
 - **Painel** (botão ↗ no topo da janela ou *Abrir painel* na bandeja): janela grande e redimensionável com menu
-  lateral — **Visão geral** (cartões das contas e gráfico do histórico de uso de 24 h / 7 / 30 dias), **Horas**,
+  lateral — **Visão geral** (cartões das contas, gráfico do histórico de uso de 24 h / 7 / 30 dias e **pico
+  semanal** das últimas 8 semanas), **Horas**,
   **Notas**, **Planilha** e **Configurações**. Lembra tamanho e posição.
 - **Planilha de notas**: toda anotação (checklist e nota rápida) vira uma linha com Data, Grupo, Anotação, Duração e
-  Tipo. Visões *Dia* e *Mês* (‹ › navegam entre dias ou meses; clicar em *Dia* volta para hoje), edição direto na tabela (duração aceita `2:30`, `02:30`, `150` minutos ou
+  Tipo. Visões *Dia* e *Mês* (‹ › navegam entre dias ou meses; clicar em *Dia* volta para hoje; no *Mês*, um
+  subtotal por dia), **busca** (ignora acentos) e filtros por **tipo** e **projeto**, **duplicar linha**, atalhos
+  (**Ctrl+N** nova linha, **Ctrl+↑/↓** muda de linha editando), e no *Dia* a linha "Claude Code neste dia · anotado ·
+  sem anotação". A nota rápida sugere como duração o tempo do Claude Code de hoje ainda sem anotação.
+  Edição direto na tabela (duração aceita `2:30`, `02:30`, `150` minutos ou
   `1h30`), o tipo alterna com um clique (Normal → Extra → Extra noturno), adicionar e excluir linhas e totais do
   período (total, Extra, Extra noturno). **Exportar**: mês inteiro ou só os extras, em **PDF** (relatório A4) ou
   **XLSX** (datas e durações como valores do Excel, cabeçalho fixo e linha de totais com fórmulas).
@@ -161,6 +172,9 @@ planilha — o app não precisa da sua senha do Google.
    encontradas, a aba mais recente e se o cabeçalho foi reconhecido.
 5. Ative a sincronização. Ela roda ~2 s depois de cada mudança nas notas, a cada 60 s e em **Sincronizar agora**;
    sem internet, tenta de novo depois (nada se perde).
+6. Opcional — **importação rápida**: no editor do Apps Script, *Serviços* (+) › **Google Sheets API** › Adicionar,
+   salve e crie uma nova versão da implantação (*Implantar › Gerenciar implantações › Editar › Nova versão*). A primeira
+   sincronização de um mês passa de minutos para segundos; *Testar conexão* mostra "Importação rápida: ativada".
 
 > 🔒 A URL do App da Web + o token dão **acesso de escrita** à planilha. Não compartilhe; o app guarda os dois
 > criptografados (DPAPI). Se vazar, use *Gerar novo token*, cole o script de novo e crie uma nova versão da implantação.
