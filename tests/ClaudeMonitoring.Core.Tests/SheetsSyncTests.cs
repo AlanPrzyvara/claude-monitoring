@@ -544,6 +544,16 @@ public class AppsScriptRemoteTests
             new HttpClient(new StubHandler("""{"ok":true,"rows":[],"more":true}""")));
         Assert.True((await remote.ListAsync(["Dez26"], null, CancellationToken.None)).More);
     }
+
+    [Theory]
+    [InlineData("""{"ok":true,"title":"Horas","tabs":[],"fastTagging":true}""", true)]
+    [InlineData("""{"ok":true,"title":"Horas","tabs":[]}""", false)] // older script
+    public async Task ReadsFastTagging(string body, bool expected)
+    {
+        var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t", new HttpClient(new StubHandler(body)));
+        Assert.Equal(expected, (await remote.InfoAsync(light: false, CancellationToken.None)).FastTagging);
+    }
+
     [Fact]
     public async Task HtmlPageMeansWrongDeployment()
     {

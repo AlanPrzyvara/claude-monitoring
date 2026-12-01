@@ -3,7 +3,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { makeBook, load, sampleTab, isDate, BLUE } = require('./mock');
+const { makeBook, load, sampleTab, bigTab, isDate, BLUE } = require('./mock');
 
 test('refuses a wrong token', () => {
   const call = load(makeBook());
@@ -180,4 +180,117 @@ test('stays cheap: each tab is read once per call and an edit is a single write'
   call({ action: 'apply', ops: rows.slice(0, 3).map((r, i) => ({ op: 'upsert', ref: String(i), id: r.id, tab: 'Dez26', date: r.date, text: r.text + '!', type: r.type, durationMinutes: r.durationMinutes })) });
   // one read of the tab (4) + ids (1) + formulas (1), then one write per edited row
   assert.ok(book.calls <= 9, `3 edits used ${book.calls} calls`);
+});
+test('finds a row by id in another tab: the sheet of a ROW location comes from getRow(), not getSheet()', () => {
+  const book = makeBook();
+  sampleTab(book, 'Nov26');
+  const s = sampleTab(book, 'Dez26');
+  const call = load(book);
+  const rows = call({ action: 'list', tabs: ['Dez26'] }).rows;
+  const deploy = rows.find(r => r.text === 'Deploy');
+  // the app thinks the row is in Nov26: findRow_ misses there and searches the whole spreadsheet
+  const up = call({ action: 'apply', ops: [{ op: 'upsert', ref: '1', id: deploy.id, tab: 'Nov26', date: '2026-12-02', project: 'Projeto Y', text: 'Deploy v2', type: 'extra', durationMinutes: 90 }] });
+  assert.deepStrictEqual([up.results[0].ok, up.results[0].tab, up.results[0].rowIndex], [true, 'Dez26', 5]);
+  assert.strictEqual(s.rows[4][3].v, 'Deploy v2');
+  const del = call({ action: 'apply', ops: [{ op: 'delete', ref: '2', id: deploy.id, tab: 'Nov26' }] });
+  assert.strictEqual(del.results[0].ok, true, del.results[0].error);
+  assert.ok(!s.rows.some(r => r[3].v === 'Deploy v2'));
+});
+
+test('a found location without a sheet counts as not found instead of throwing', () => {
+  const book = makeBook();
+  const nov = sampleTab(book, 'Nov26');
+  const s = sampleTab(book, 'Dez26');
+  const call = load(book);
+  const daily = call({ action: 'list', tabs: ['Dez26'] }).rows.find(r => r.text === 'daily');
+  s.meta.find(m => m.value === daily.id).noSheet = true;
+  // without a tab hint (delete) or with another tab (upsert) the row is looked up in the whole spreadsheet
+  const res = call({ action: 'apply', ops: [
+    { op: 'upsert', ref: '1', id: daily.id, tab: 'Nov26', date: '2026-12-01', project: '', text: 'daily (editado)', type: 'normal', durationMinutes: null },
+    { op: 'delete', ref: '2', id: daily.id },
+    { op: 'delete', ref: '3', id: 'does-not-exist' },
+  ] });
+  assert.ok(res.results.every(r => r.ok), JSON.stringify(res.results));
+  assert.deepStrictEqual([res.results[0].tab, res.results[0].rowIndex], ['Nov26', 7]); // not found: a new row
+  assert.strictEqual(nov.rows[6][3].v, 'daily (editado)');
+  assert.strictEqual(s.rows[2][3].v, 'daily'); // nothing deleted
+});
+
+test('info reports fastTagging only when the Sheets Advanced Service is enabled', () => {
+  const book = makeBook();
+  sampleTab(book);
+  assert.strictEqual(load(book)({ action: 'info' }).fastTagging, false);
+  assert.strictEqual(load(book, 'secret', { sheetsApi: true })({ action: 'info', light: true }).fastTagging, true);
+});
+
+test('first import: the Sheets API tags all rows in one batch instead of one call per row', t => {
+  const N = 120;
+  const slowBook = makeBook();
+  bigTab(slowBook, N);
+  slowBook.calls = 0;
+  const slow = load(slowBook)({ action: 'list', tabs: ['Dez26'], target: 'Dez26' });
+  const slowCalls = slowBook.calls;
+  assert.strictEqual(slow.rows.length, N);
+
+  const book = makeBook();
+  const s = bigTab(book, N);
+  const call = load(book, 'secret', { sheetsApi: true });
+  book.calls = 0;
+  const fast = call({ action: 'list', tabs: ['Dez26'], target: 'Dez26' });
+  t.diagnostic(`first import of ${N} rows: ${slowCalls} calls per row, ${book.calls} calls with the Sheets API`);
+  assert.deepStrictEqual(book.batchErrors, []);
+  assert.strictEqual(book.batchCalls, 1);
+  assert.strictEqual(fast.more, false);
+  assert.strictEqual(fast.rows.length, N);
+  assert.ok(slowCalls >= N, `per-row path used ${slowCalls} calls`);
+  assert.ok(book.calls <= 8, `fast path used ${book.calls} calls`);
+  // every row tagged exactly once, at the row the app was told
+  assert.strictEqual(s.meta.length, N);
+  fast.rows.forEach(r => assert.strictEqual(s.meta.find(m => m.value === r.id).row, r.rowIndex));
+  // ids are stable on the next call (nothing left to tag)
+  book.calls = 0;
+  const again = call({ action: 'list', tabs: ['Dez26'] });
+  assert.deepStrictEqual(again.rows.map(r => r.id), fast.rows.map(r => r.id));
+  assert.strictEqual(book.batchCalls, 1);
+});
+
+test('fast tagging splits large batches into chunks of 500', () => {
+  const book = makeBook();
+  const s = bigTab(book, 1200);
+  const res = load(book, 'secret', { sheetsApi: true })({ action: 'list', tabs: ['Dez26'] });
+  assert.deepStrictEqual(book.batchErrors, []);
+  assert.strictEqual(book.batchCalls, 3);
+  assert.strictEqual(res.rows.length, 1200);
+  assert.strictEqual(new Set(s.meta.map(m => m.row)).size, 1200);
+});
+
+test('fast tagging falls back to one call per row when the batch fails', () => {
+  const book = makeBook();
+  const s = sampleTab(book);
+  const call = load(book, 'secret', { sheetsApi: { fail: true } });
+  const res = call({ action: 'list', tabs: ['Dez26'] });
+  assert.strictEqual(res.rows.length, 4);
+  assert.strictEqual(s.meta.length, 4);
+  assert.deepStrictEqual(call({ action: 'list', tabs: ['Dez26'] }).rows.map(r => r.id), res.rows.map(r => r.id));
+});
+
+test('a batch failing midway: rows of the chunks that went through are not tagged twice', () => {
+  const book = makeBook();
+  const s = bigTab(book, 700);
+  const res = load(book, 'secret', { sheetsApi: { failAfter: 1 } })({ action: 'list', tabs: ['Dez26'] });
+  assert.strictEqual(book.batchCalls, 1);
+  assert.strictEqual(res.rows.length, 700);
+  assert.strictEqual(s.meta.length, 700);
+  res.rows.forEach(r => assert.strictEqual(s.meta.find(m => m.value === r.id).row, r.rowIndex));
+});
+
+test('fallback out of time leaves the untagged rows for the next call', () => {
+  const book = makeBook();
+  const s = sampleTab(book);
+  const slow = load(book, 'secret', { budgetMs: -1, sheetsApi: { fail: true } });
+  const first = slow({ action: 'list', tabs: ['Dez26'] });
+  assert.strictEqual(first.rows.length, 1);
+  assert.strictEqual(first.more, true);
+  assert.strictEqual(s.meta.length, 1);
+  assert.strictEqual(s.meta[0].value, first.rows[0].id);
 });

@@ -37,6 +37,9 @@ public sealed class SheetsInfo
 {
     public string Title { get; set; } = "";
     public List<SheetTab> Tabs { get; set; } = [];
+
+    /// <summary>The script can tag rows in batches (Advanced Service "Google Sheets API" enabled); false for older scripts.</summary>
+    public bool FastTagging { get; set; }
 }
 
 /// <summary>Batch operation for "apply": upsert (Id null = create in <see cref="Tab"/>) or delete.</summary>

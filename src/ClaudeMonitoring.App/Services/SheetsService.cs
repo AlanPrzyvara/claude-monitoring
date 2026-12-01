@@ -125,6 +125,7 @@ public sealed class SheetsService : IDisposable
                     : $"Sincroniza: {string.Join(", ", scope.Select(t => t.Name))}.",
             };
             if (recent is not null && !string.IsNullOrEmpty(recent.DefaultProject)) lines.Add($"Projeto padrão: {recent.DefaultProject}");
+            lines.Add(info.FastTagging ? "Importação rápida: ativada" : "Importação rápida: não ativada (opcional, veja a dica acima)");
             return string.Join("\n", lines);
         }
         catch (Exception ex)
