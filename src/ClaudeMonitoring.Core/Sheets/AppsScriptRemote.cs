@@ -57,16 +57,22 @@ public sealed class AppsScriptRemote(string url, string token, HttpClient http) 
         return node!;
     }
 
-    public async Task<SheetsInfo> InfoAsync(CancellationToken ct)
+    public async Task<SheetsInfo> InfoAsync(bool light, CancellationToken ct)
     {
-        var node = await CallAsync(new { token, action = "info" }, ct);
+        var node = await CallAsync(new { token, action = "info", light }, ct);
         return node.Deserialize<SheetsInfo>(Json) ?? new SheetsInfo();
     }
 
-    public async Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct)
+    public async Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, string? target, CancellationToken ct)
     {
-        var node = await CallAsync(new { token, action = "list", tabs }, ct);
-        return new SheetsList { Rows = node["rows"]?.Deserialize<List<SheetRow>>(Json) ?? [], More = More(node) };
+        var node = await CallAsync(new { token, action = "list", tabs, target }, ct);
+        return new SheetsList
+        {
+            Rows = node["rows"]?.Deserialize<List<SheetRow>>(Json) ?? [],
+            More = More(node),
+            Tabs = node["tabs"]?.Deserialize<List<SheetTab>>(Json),
+            Target = node["target"]?.Deserialize<SheetTab>(Json),
+        };
     }
 
     public async Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct)

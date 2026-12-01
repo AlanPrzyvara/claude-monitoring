@@ -157,3 +157,27 @@ test('apply out of time returns results only for the ops it did and says "more"'
   assert.strictEqual(all.more, false);
   assert.strictEqual(all.results.length, 2);
 });
+test('list also answers the tab names and the target tab details; info can be light', () => {
+  const book = makeBook();
+  sampleTab(book, 'Nov26');
+  sampleTab(book, 'Dez26');
+  const call = load(book);
+  const res = call({ action: 'list', tabs: ['Dez26'], target: 'Dez26' });
+  assert.deepStrictEqual(res.tabs, [{ name: 'Nov26', index: 0 }, { name: 'Dez26', index: 1 }]);
+  assert.deepStrictEqual(res.target, { name: 'Dez26', index: 1, headerOk: true, defaultProject: 'Projeto X' });
+  assert.deepStrictEqual(call({ action: 'info', light: true }).tabs, [{ name: 'Nov26', index: 0 }, { name: 'Dez26', index: 1 }]);
+});
+
+test('stays cheap: each tab is read once per call and an edit is a single write', () => {
+  const book = makeBook();
+  sampleTab(book);
+  const call = load(book);
+  const rows = call({ action: 'list', tabs: ['Dez26'] }).rows; // tags the rows
+  book.calls = 0;
+  call({ action: 'list', tabs: ['Dez26'], target: 'Dez26' });
+  assert.ok(book.calls <= 7, `list used ${book.calls} calls`);
+  book.calls = 0;
+  call({ action: 'apply', ops: rows.slice(0, 3).map((r, i) => ({ op: 'upsert', ref: String(i), id: r.id, tab: 'Dez26', date: r.date, text: r.text + '!', type: r.type, durationMinutes: r.durationMinutes })) });
+  // one read of the tab (4) + ids (1) + formulas (1), then one write per edited row
+  assert.ok(book.calls <= 9, `3 edits used ${book.calls} calls`);
+});

@@ -112,7 +112,7 @@ public sealed class SheetsService : IDisposable
         if (!AppsScriptRemote.LooksLikeWebAppUrl(url)) return "A URL deve ser a do App da Web (https://script.google.com/macros/s/…/exec).";
         try
         {
-            var info = await new AppsScriptRemote(url.Trim(), Token, _http).InfoAsync(CancellationToken.None);
+            var info = await new AppsScriptRemote(url.Trim(), Token, _http).InfoAsync(light: false, CancellationToken.None);
             var pattern = new TabNamePattern(Options.TabPattern);
             var (scope, recent) = pattern.Select(info.Tabs, Options.Start);
             var monthTabs = info.Tabs.Where(t => pattern.Parse(t.Name) is not null).ToList();

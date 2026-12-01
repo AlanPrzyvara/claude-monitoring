@@ -64,6 +64,9 @@ class Range {
     }));
   }
   setValue(v) { this.sheet.rows[this.r - 1][this.c - 1].v = v; return this; }
+  setValues(vs) { vs.forEach((row, i) => row.forEach((v, j) => { this.sheet.rows[this.r - 1 + i][this.c - 1 + j].v = v; })); return this; }
+  getFormulas() { return this.cells().map(row => row.map(x => x.formula || '')); }
+  getNumberFormats() { return this.cells().map(row => row.map(x => x.fmt)); }
   setNumberFormat(f) { this.sheet.rows[this.r - 1][this.c - 1].fmt = f; return this; }
   setBackgrounds(b) { b.forEach((row, i) => row.forEach((bg, j) => { this.sheet.rows[this.r - 1 + i][this.c - 1 + j].bg = bg; })); return this; }
   getMergedRanges() {
@@ -84,6 +87,19 @@ class Range {
   }
 }
 
+// Every call below is a round trip to Google's servers in real Apps Script: count them (book.calls) so tests can
+// keep the script cheap.
+const SHEET_CALLS = ['getLastRow', 'insertRowAfter', 'deleteRow', 'createDeveloperMetadataFinder'];
+const RANGE_CALLS = ['getValues', 'getBackgrounds', 'getDisplayValues', 'getFormulas', 'getNumberFormats', 'setValue', 'setValues',
+  'setNumberFormat', 'setNumberFormats', 'setBackgrounds', 'getMergedRanges', 'copyTo', 'addDeveloperMetadata'];
+function countCalls(cls, names, bookOf) {
+  for (const n of names) {
+    const f = cls.prototype[n];
+    if (!f) continue;
+    cls.prototype[n] = function (...a) { const b = bookOf(this); b.calls = (b.calls || 0) + 1; return f.apply(this, a); };
+  }
+}
+
 class Finder {
   constructor(items) { this.items = items; }
   withKey(k) { return new Finder(this.items.filter(x => x.m.key === k)); }
@@ -95,6 +111,9 @@ class Finder {
     }));
   }
 }
+
+countCalls(Sheet, SHEET_CALLS, s => s.book);
+countCalls(Range, RANGE_CALLS, r => r.sheet.book);
 
 function makeBook() {
   const book = { sheets: [] };
@@ -112,7 +131,7 @@ function load(book, token = 'secret', opts = {}) {
         getSheetByName: n => book.sheets.find(s => s.name === n) || null,
         getName: () => 'Horas',
         getSpreadsheetTimeZone: () => 'UTC',
-        createDeveloperMetadataFinder: () => new Finder(book.sheets.flatMap(s => s.meta.map(m => ({ m, sheet: s })))),
+        createDeveloperMetadataFinder: () => { book.calls = (book.calls || 0) + 1; return new Finder(book.sheets.flatMap(s => s.meta.map(m => ({ m, sheet: s })))); },
       }),
       flush: () => {},
       DeveloperMetadataLocationType: { ROW: 'ROW' },

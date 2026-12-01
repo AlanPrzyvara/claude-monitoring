@@ -87,28 +87,29 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
         var startKey = NotesLogic.DayKey(start);
         var pattern = new TabNamePattern(s.TabPattern);
 
-        var info = await remote.InfoAsync(ct);
-        var (scope, mostRecent) = pattern.Select(info.Tabs, start);
-        SheetTab? target = null;
-        if (mostRecent is not null)
+        // The tab list is kept between syncs: "list" answers the current tab names anyway, so a sync with nothing to
+        // send is a single call to Google (each call costs seconds through the Apps Script redirect).
+        var info = _tabs is not null && DateTime.UtcNow - _tabsAt < TabsMaxAge ? _tabs : await remote.InfoAsync(light: true, ct);
+        var (scope, target) = SelectTabs(pattern, info.Tabs, start);
+        var list = scope.Count == 0 ? new SheetsList() : await remote.ListAsync(scope.Select(t => t.Name).ToList(), target?.Name, ct);
+        if (list.Tabs is { Count: > 0 } current && !SameTabs(current, info.Tabs))
         {
-            var ym = pattern.Parse(mostRecent.Name);
-            if (ym is null && scope.Count == 0)
+            // tabs changed since the last sync (e.g. a new month tab): select again and read the right tabs
+            info = new SheetsInfo { Tabs = current };
+            var (scope2, target2) = SelectTabs(pattern, current, start);
+            if (!SameTabs(scope2, scope) || target2?.Name != target?.Name)
             {
-                // no tab follows the pattern: use the rightmost tab for reading and writing
-                scope = [mostRecent];
-                target = mostRecent;
+                list = scope2.Count == 0 ? new SheetsList() : await remote.ListAsync(scope2.Select(t => t.Name).ToList(), target2?.Name, ct);
             }
-            else if (ym is { } v && new DateTime(v.Year, v.Month, 1) >= new DateTime(start.Year, start.Month, 1))
-            {
-                target = mostRecent;
-            }
+            (scope, target) = (scope2, target2);
         }
+        _tabs = info;
+        _tabsAt = DateTime.UtcNow;
         string? warning = target is null ? $"Crie a aba \"{pattern.Format(start.Year, start.Month)}\" (ou a do mês atual) na planilha." : null;
-        var defaultProject = target?.DefaultProject ?? "";
+        // details of the target come with "list" (new script) or with a full "info" (older script)
+        var defaultProject = list.Target?.DefaultProject ?? target?.DefaultProject ?? "";
         LastDefaultProject = defaultProject;
 
-        var list = scope.Count == 0 ? new SheetsList() : await remote.ListAsync(scope.Select(t => t.Name).ToList(), ct);
         var rows = list.Rows;
         // An incomplete list leaves out rows that are not tagged yet: one of them could be the twin of a new app
         // note, so creating rows in the sheet waits until the list is complete (avoids duplicates).
@@ -173,7 +174,7 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
                 var hr = HashRemote(r!, defaultProject);
                 if (hr == st.LastHash)
                 {
-                    var op = new SheetOp { Op = "delete", Id = r!.Id, Ref = st.EntryId.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+                    var op = new SheetOp { Op = "delete", Id = r!.Id, Tab = r.Tab, Ref = st.EntryId.ToString(System.Globalization.CultureInfo.InvariantCulture) };
                     ops.Add(op);
                     deletedRemote++;
                     afterSuccess.Add(res => { if (Done(res, op)) _db.DeleteSheetSync(st.EntryId); });
@@ -325,6 +326,34 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
         if (conflicts > 0) Log.Info($"sheets sync: {conflicts} conflict(s) resolved in favour of the sheet");
         return new SheetsSyncResult(pushed, pulled, createdRemote, createdLocal, deletedRemote, deletedLocal, conflicts, pending, target?.Name, warning, more);
     }
+
+    private static readonly TimeSpan TabsMaxAge = TimeSpan.FromMinutes(30);
+    private SheetsInfo? _tabs;
+    private DateTime _tabsAt;
+
+    private static (List<SheetTab> Scope, SheetTab? Target) SelectTabs(TabNamePattern pattern, List<SheetTab> tabs, DateTime start)
+    {
+        var (scope, mostRecent) = pattern.Select(tabs, start);
+        SheetTab? target = null;
+        if (mostRecent is not null)
+        {
+            var ym = pattern.Parse(mostRecent.Name);
+            if (ym is null && scope.Count == 0)
+            {
+                // no tab follows the pattern: use the rightmost tab for reading and writing
+                scope = [mostRecent];
+                target = mostRecent;
+            }
+            else if (ym is { } v && new DateTime(v.Year, v.Month, 1) >= new DateTime(start.Year, start.Month, 1))
+            {
+                target = mostRecent;
+            }
+        }
+        return (scope, target);
+    }
+
+    private static bool SameTabs(List<SheetTab> a, List<SheetTab> b) =>
+        a.Count == b.Count && a.Zip(b).All(p => p.First.Name == p.Second.Name && p.First.Index == p.Second.Index);
 
     private static bool Done(Dictionary<string, SheetOpResult> results, SheetOp op) =>
         op.Ref is not null && results.TryGetValue(op.Ref, out var r) && r.Ok;

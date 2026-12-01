@@ -79,8 +79,14 @@ internal sealed class FakeSheet : ISheetsRemote
         return r;
     }
 
-    public Task<SheetsInfo> InfoAsync(CancellationToken ct) =>
-        Offline ? throw new SheetsRemoteException("offline") : Task.FromResult(new SheetsInfo { Tabs = Tabs.ToList() });
+    public int InfoCalls { get; private set; }
+
+    public Task<SheetsInfo> InfoAsync(bool light, CancellationToken ct)
+    {
+        if (Offline) throw new SheetsRemoteException("offline");
+        InfoCalls++;
+        return Task.FromResult(new SheetsInfo { Tabs = Tabs.ToList() });
+    }
 
     /// <summary>Simulates the script running out of time: untagged rows (Id = "") are left out and More is set.</summary>
     public bool ListIncomplete { get; set; }
@@ -88,12 +94,14 @@ internal sealed class FakeSheet : ISheetsRemote
     /// <summary>Simulates the script running out of time in apply: only this many ops get a result.</summary>
     public int MaxOpsPerCall { get; set; } = int.MaxValue;
 
-    public Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct) =>
+    public Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, string? target, CancellationToken ct) =>
         Offline ? throw new SheetsRemoteException("offline")
             : Task.FromResult(new SheetsList
             {
                 Rows = Rows.Where(r => tabs.Contains(r.Tab) && !(ListIncomplete && r.Id.Length == 0)).Select(Clone).ToList(),
                 More = ListIncomplete,
+                Tabs = Tabs.Select(t => new SheetTab { Name = t.Name, Index = t.Index }).ToList(),
+                Target = Tabs.FirstOrDefault(t => t.Name == target),
             });
 
     public Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct)
@@ -399,10 +407,33 @@ public class SheetsSyncEngineTests
         Assert.Equal(["A2", "B2"], _sheet.Rows.Select(x => x.Text).Order());
         Assert.Equal(0, _engine.CountPending());
     }
+    [Fact]
+    public async Task LaterSyncsSkipTheTabListCall()
+    {
+        Note("2026-12-02", "A");
+        await Sync();
+        await Sync();
+        await Sync();
+        Assert.Equal(1, _sheet.InfoCalls); // tab names come back with "list"
+    }
+
+    [Fact]
+    public async Task ANewMonthTabIsNoticedWithoutAnInfoCall()
+    {
+        await Sync();
+        _sheet.Tabs.Add(new SheetTab { Name = "Jan27", Index = 2, HeaderOk = true, DefaultProject = "Projeto Z" });
+        Note("2027-01-05", "Janeiro");
+
+        var r = await Sync();
+
+        Assert.Equal("Jan27", r.MostRecentTab);
+        Assert.Contains(_sheet.Rows, x => x.Text == "Janeiro" && x.Tab == "Jan27" && x.Project == "Projeto Z");
+        Assert.Equal(1, _sheet.InfoCalls);
+    }
     private sealed class FailingApply(FakeSheet inner) : ISheetsRemote
     {
-        public Task<SheetsInfo> InfoAsync(CancellationToken ct) => inner.InfoAsync(ct);
-        public Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct) => inner.ListAsync(tabs, ct);
+        public Task<SheetsInfo> InfoAsync(bool light, CancellationToken ct) => inner.InfoAsync(light, ct);
+        public Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, string? target, CancellationToken ct) => inner.ListAsync(tabs, target, ct);
         public Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct) => throw new SheetsRemoteException("timeout");
     }
 }
@@ -479,7 +510,7 @@ public class AppsScriptRemoteTests
         });
         using var http = new HttpClient();
         var remote = new AppsScriptRemote(prefix + "exec", "tok", http);
-        var info = await remote.InfoAsync(CancellationToken.None);
+        var info = await remote.InfoAsync(light: false, CancellationToken.None);
         await server;
         Assert.Equal("Dez26", info.Tabs.Single().Name);
         Assert.Equal("Projeto X", info.Tabs.Single().DefaultProject);
@@ -492,7 +523,7 @@ public class AppsScriptRemoteTests
     {
         var handler = new StubHandler("""{"ok":false,"error":"unauthorized"}""");
         var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t", new HttpClient(handler));
-        var ex = await Assert.ThrowsAsync<SheetsRemoteException>(() => remote.InfoAsync(CancellationToken.None));
+        var ex = await Assert.ThrowsAsync<SheetsRemoteException>(() => remote.InfoAsync(light: false, CancellationToken.None));
         Assert.Contains("Token", ex.Message);
     }
 
@@ -503,7 +534,7 @@ public class AppsScriptRemoteTests
     {
         var body = System.Text.Json.JsonSerializer.Serialize(new { ok = false, error });
         var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t", new HttpClient(new StubHandler(body)));
-        await Assert.ThrowsAsync<SheetsBusyException>(() => remote.ListAsync(["Dez26"], CancellationToken.None));
+        await Assert.ThrowsAsync<SheetsBusyException>(() => remote.ListAsync(["Dez26"], null, CancellationToken.None));
     }
 
     [Fact]
@@ -511,13 +542,13 @@ public class AppsScriptRemoteTests
     {
         var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t",
             new HttpClient(new StubHandler("""{"ok":true,"rows":[],"more":true}""")));
-        Assert.True((await remote.ListAsync(["Dez26"], CancellationToken.None)).More);
+        Assert.True((await remote.ListAsync(["Dez26"], null, CancellationToken.None)).More);
     }
     [Fact]
     public async Task HtmlPageMeansWrongDeployment()
     {
         var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t", new HttpClient(new StubHandler("<html>login</html>")));
-        await Assert.ThrowsAsync<SheetsRemoteException>(() => remote.InfoAsync(CancellationToken.None));
+        await Assert.ThrowsAsync<SheetsRemoteException>(() => remote.InfoAsync(light: false, CancellationToken.None));
     }
 
     private sealed class StubHandler(string body) : HttpMessageHandler

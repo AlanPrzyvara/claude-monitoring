@@ -73,6 +73,12 @@ public sealed class SheetsList
 {
     public List<SheetRow> Rows { get; set; } = [];
     public bool More { get; set; }
+
+    /// <summary>All tab names (cheap), so a new month tab is noticed without a separate "info" call. Null on old scripts.</summary>
+    public List<SheetTab>? Tabs { get; set; }
+
+    /// <summary>Header check and default project of the target tab asked for. Null on old scripts.</summary>
+    public SheetTab? Target { get; set; }
 }
 
 /// <summary>"apply" answer. <see cref="More"/>: the script ran out of time; ops without a result were not applied.</summary>
@@ -85,8 +91,11 @@ public sealed class SheetsApplied
 /// <summary>The spreadsheet as seen by the sync engine (Apps Script Web App, or a fake in tests).</summary>
 public interface ISheetsRemote
 {
-    Task<SheetsInfo> InfoAsync(CancellationToken ct);
-    Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, CancellationToken ct);
+    /// <param name="light">names only (the sync); false = header check and default project of every tab (slow)</param>
+    Task<SheetsInfo> InfoAsync(bool light, CancellationToken ct);
+
+    /// <param name="target">tab whose header check and default project come back in <see cref="SheetsList.Target"/></param>
+    Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, string? target, CancellationToken ct);
     Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct);
 }
 
