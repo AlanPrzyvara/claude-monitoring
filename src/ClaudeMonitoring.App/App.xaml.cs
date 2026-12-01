@@ -59,6 +59,8 @@ public partial class App : Application
         var browserTokens = new BrowserTokenProvider(Tokens, _oauth);
         _usage = new UsageService(() => Settings.Accounts.ToList(), _usageClient, browserTokens);
         _usage.StateChanged += (id, state) => _dispatcher.TryEnqueue(() => OnAccountState(id, state));
+        // subscribed first so the forecast (cards, alerts) already sees this reading
+        _usage.UsageFetched += (account, data) => ViewModel.History.Add(account.Id, DateTimeOffset.UtcNow, data);
 
         ViewModel.SyncAccounts(Settings.Accounts, id => _usage.GetState(id));
 

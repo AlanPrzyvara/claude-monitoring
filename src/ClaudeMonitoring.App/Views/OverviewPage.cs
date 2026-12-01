@@ -62,6 +62,7 @@ public sealed partial class OverviewPage : UserControl
         chartPanel.Children.Add(_chart);
         chartPanel.Children.Add(_legend);
         root.Children.Add(Theme.Card(chartPanel, new Thickness(18, 14, 18, 14)));
+        root.Children.Add(BuildWeeklyPeaksCard());
         Content = root;
 
         _vm.Accounts.CollectionChanged += (_, _) => BuildCards();
@@ -77,6 +78,7 @@ public sealed partial class OverviewPage : UserControl
         {
             BuildCards();
             RenderChart();
+            RenderWeeklyPeaks();
         };
     }
 
@@ -128,8 +130,8 @@ public sealed partial class OverviewPage : UserControl
         rings.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         rings.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Bind(rings, VisibilityProperty, vm, nameof(vm.RingsVisibility));
-        rings.Children.Add(Block(vm, "Sessão", "Janela de 5 horas", nameof(vm.SessionPercent), nameof(vm.SessionReset)));
-        var week = Block(vm, "Semana", "Limite semanal", nameof(vm.WeeklyPercent), nameof(vm.WeeklyReset));
+        rings.Children.Add(Block(vm, "Sessão", "Janela de 5 horas", nameof(vm.SessionPercent), nameof(vm.SessionReset), nameof(vm.SessionForecast), nameof(vm.SessionForecastVisibility)));
+        var week = Block(vm, "Semana", "Limite semanal", nameof(vm.WeeklyPercent), nameof(vm.WeeklyReset), nameof(vm.WeeklyForecast), nameof(vm.WeeklyForecastVisibility));
         Grid.SetColumn(week, 1);
         rings.Children.Add(week);
         panel.Children.Add(rings);
@@ -146,7 +148,7 @@ public sealed partial class OverviewPage : UserControl
         return card;
     }
 
-    private static Grid Block(AccountCardViewModel vm, string title, string subtitle, string percentPath, string resetPath)
+    private static Grid Block(AccountCardViewModel vm, string title, string subtitle, string percentPath, string resetPath, string forecastPath, string forecastVisibilityPath)
     {
         var p = new Grid { ColumnSpacing = 16 };
         p.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -167,6 +169,12 @@ public sealed partial class OverviewPage : UserControl
         reset.FontSize = 12;
         Bind(reset, TextBlock.TextProperty, vm, resetPath);
         text.Children.Add(reset);
+        var forecast = Theme.Text("", "CaptionTextStyle");
+        forecast.FontSize = 12;
+        forecast.Foreground = Theme.Warning;
+        Bind(forecast, TextBlock.TextProperty, vm, forecastPath);
+        Bind(forecast, VisibilityProperty, vm, forecastVisibilityPath);
+        text.Children.Add(forecast);
         p.Children.Add(text);
         return p;
     }

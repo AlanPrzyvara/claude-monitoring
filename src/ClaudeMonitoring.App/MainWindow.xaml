@@ -188,6 +188,8 @@
                                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                                 <TextBlock Text="Sessão" Style="{StaticResource BodyStrongTextStyle}" />
                                                 <TextBlock Text="{x:Bind SessionReset, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}" />
+                                                <TextBlock Text="{x:Bind SessionForecast, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}" Foreground="{StaticResource WarningTextBrush}"
+                                                           Visibility="{x:Bind SessionForecastVisibility, Mode=OneWay}" />
                                             </StackPanel>
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
@@ -195,6 +197,8 @@
                                             <StackPanel VerticalAlignment="Center" Spacing="2">
                                                 <TextBlock Text="Semana" Style="{StaticResource BodyStrongTextStyle}" />
                                                 <TextBlock Text="{x:Bind WeeklyReset, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}" />
+                                                <TextBlock Text="{x:Bind WeeklyForecast, Mode=OneWay}" Style="{StaticResource CaptionTextStyle}" Foreground="{StaticResource WarningTextBrush}"
+                                                           Visibility="{x:Bind WeeklyForecastVisibility, Mode=OneWay}" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
