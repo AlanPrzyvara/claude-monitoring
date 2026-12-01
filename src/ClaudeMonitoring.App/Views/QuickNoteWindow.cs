@@ -1,3 +1,5 @@
+using ClaudeMonitoring.Core;
+using ClaudeMonitoring.Core.Hours;
 using ClaudeMonitoring.Core.Notes;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -21,8 +23,12 @@ public sealed partial class QuickNoteWindow : Window
     private readonly TextBox _duration;
     private readonly TextBlock _error;
     private readonly List<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton> _types;
+    private readonly Border _suggestion = new() { Background = Theme.Transparent };
+    private readonly StackPanel _page;
+    private int? _suggestedMinutes;
     private ExtraType _extra = ExtraType.Normal;
     private bool _saved;
+    private bool _closed;
 
     public event Action? Saved;
 
@@ -63,7 +69,11 @@ public sealed partial class QuickNoteWindow : Window
         durBox.Children.Add(Theme.Text("Duração", "CaptionTextStyle"));
         _duration = new TextBox { PlaceholderText = "hh:mm", Style = Theme.Style("FieldTextBoxStyle") };
         _duration.PreviewKeyDown += OnFieldKey;
-        _duration.TextChanged += (_, _) => _error!.Visibility = Visibility.Collapsed;
+        _duration.TextChanged += (_, _) =>
+        {
+            _error!.Visibility = Visibility.Collapsed;
+            UpdateSuggestion();
+        };
         durBox.Children.Add(_duration);
         row.Children.Add(durBox);
         var typeBox = new StackPanel { Spacing = 4 };
@@ -74,6 +84,22 @@ public sealed partial class QuickNoteWindow : Window
         Grid.SetColumn(typeBox, 1);
         row.Children.Add(typeBox);
         page.Children.Add(row);
+
+        // filled in by LoadSuggestionAsync when Claude Code ran today for longer than the noted durations
+        _suggestion.Visibility = Visibility.Collapsed;
+        _suggestion.HorizontalAlignment = HorizontalAlignment.Left;
+        _suggestion.Margin = new Thickness(0, -4, 0, 0);
+        _suggestion.PointerEntered += (s, _) => ((UIElement)s).Opacity = 0.8;
+        _suggestion.PointerExited += (s, _) => ((UIElement)s).Opacity = 1;
+        _suggestion.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            if (_suggestedMinutes is not { } m) return;
+            _duration.Text = NoteDurations.Format(m);
+            _duration.Focus(FocusState.Keyboard);
+            _duration.SelectionStart = _duration.Text.Length;
+        };
+        page.Children.Add(_suggestion);
 
         _error = Theme.Text("Duração inválida — use hh:mm (ex.: 1:30) ou minutos (ex.: 90).", "CaptionTextStyle");
         _error.Foreground = Theme.Warning;
@@ -110,12 +136,8 @@ public sealed partial class QuickNoteWindow : Window
         Content = root;
 
         // size to content, centred on the monitor under the mouse
-        page.Measure(new Windows.Foundation.Size(DialogWidth, double.PositiveInfinity));
-        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        var dpi = GetDpiForWindow(hwnd);
-        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
-        var size = new SizeInt32((int)Math.Ceiling(DialogWidth * scale), (int)Math.Ceiling((WindowChrome.TitleBarHeight + page.DesiredSize.Height + 8) * scale));
-        AppWindow.Resize(size);
+        _page = page;
+        var size = FitHeight();
         Interop.NativeMethods.GetCursorPos(out var cursor);
         var area = DisplayArea.GetFromPoint(new PointInt32(cursor.X, cursor.Y), DisplayAreaFallback.Primary).WorkArea;
         AppWindow.Move(new PointInt32(area.X + (area.Width - size.Width) / 2, area.Y + (area.Height - size.Height) / 3));
@@ -125,6 +147,55 @@ public sealed partial class QuickNoteWindow : Window
             _text.Focus(FocusState.Keyboard);
             _text.SelectAll();
         };
+        Closed += (_, _) => _closed = true;
+        _ = LoadSuggestionAsync();
+    }
+
+    /// <summary>Resizes the window to the height of its content (keeps the position).</summary>
+    private SizeInt32 FitHeight()
+    {
+        _page.Measure(new Windows.Foundation.Size(DialogWidth, double.PositiveInfinity));
+        var dpi = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        var scale = dpi > 0 ? dpi / 96.0 : 1.0;
+        var size = new SizeInt32((int)Math.Ceiling(DialogWidth * scale), (int)Math.Ceiling((WindowChrome.TitleBarHeight + _page.DesiredSize.Height + 8) * scale));
+        AppWindow.Resize(size);
+        return size;
+    }
+
+    /// <summary>
+    /// "Sugestão: 2h30": Claude Code time of today (all projects) not covered by today's noted durations yet,
+    /// offered while the duration is empty and only when it is at least 5 min.
+    /// </summary>
+    private async Task LoadSuggestionAsync()
+    {
+        if (App.Current?.Hours is not { } hours) return;
+        try
+        {
+            var today = DateTime.Today;
+            var report = await hours.BuildReportAsync(ReportPeriod.DayOf(today), null, null);
+            var notes = await Task.Run(() => _store.Range(today, today.AddDays(1)));
+            if (NoteHours.Suggestion(NoteHours.Balance(report.TotalMs, notes)) is not { } minutes || _saved || _closed) return;
+            _suggestedMinutes = minutes;
+            var chip = Theme.Chip($"Sugestão: {NoteHours.Short(minutes)} (tempo do Claude Code hoje ainda sem anotação)",
+                Theme.AccentSoft, Theme.Get<Microsoft.UI.Xaml.Media.Brush>("AccentTextBrush"), "");
+            chip.Padding = new Thickness(9, 4, 10, 5);
+            _suggestion.Child = chip;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_suggestion, $"Usar sugestão de duração: {NoteHours.Short(minutes)}");
+            UpdateSuggestion();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("quick note suggestion failed", ex);
+        }
+    }
+
+    private void UpdateSuggestion()
+    {
+        var show = _suggestedMinutes is not null && string.IsNullOrWhiteSpace(_duration.Text);
+        var visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (_suggestion.Visibility == visibility) return;
+        _suggestion.Visibility = visibility;
+        if (!_saved && !_closed) FitHeight();
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]
