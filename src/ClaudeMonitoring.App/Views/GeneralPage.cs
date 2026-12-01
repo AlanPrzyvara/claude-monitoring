@@ -29,6 +29,8 @@ public sealed partial class GeneralPage : UserControl
             "Avisa ao chegar em 80% da sessão ou da semana e quando a janela de uso renova.", _notifications));
         root.Children.Add(Theme.Card(notes, new Thickness(16, 14, 16, 16)));
 
+        AddFloatingWindowSection(root);
+
         _autostart.Toggled += (_, _) =>
         {
             if (_loading) return;
@@ -44,6 +46,27 @@ public sealed partial class GeneralPage : UserControl
         Loaded += (_, _) => Load(); // the tray menu can change autostart while this page is cached
         Content = root;
         Load();
+    }
+
+    // ---------- floating window ----------
+
+    private readonly ToggleSwitch _hideInFullscreen = NewSwitch();
+
+    private void AddFloatingWindowSection(StackPanel root)
+    {
+        root.Children.Add(AccountsWindow.Header("Janela flutuante"));
+        var panel = new StackPanel { Spacing = 12 };
+        panel.Children.Add(SwitchRow("Esconder quando um app estiver em tela cheia",
+            "Some enquanto um jogo, vídeo ou apresentação ocupa a tela inteira do monitor onde ela está, e volta quando ele sai da tela cheia.",
+            _hideInFullscreen));
+        root.Children.Add(Theme.Card(panel, new Thickness(16, 14, 16, 16)));
+        _hideInFullscreen.IsOn = _app.Settings.HideInFullscreen;
+        _hideInFullscreen.Toggled += (sender, _) =>
+        {
+            if (_loading || sender is not ToggleSwitch toggle) return;
+            _app.Settings.HideInFullscreen = toggle.IsOn;
+            _app.FullscreenSettingChanged();
+        };
     }
 
     private static ToggleSwitch NewSwitch() => new() { OnContent = "Ligado", OffContent = "Desligado", MinWidth = 0 };
