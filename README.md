@@ -136,7 +136,15 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   período (total, Extra, Extra noturno). **Exportar**: mês inteiro ou só os extras, em **PDF** (relatório A4) ou
   **XLSX** (datas e durações como valores do Excel, cabeçalho fixo e linha de totais com fórmulas).
 - **Sincronização com Google Sheets** (opcional): as notas da Planilha vão e voltam de uma planilha do Google com uma
-  aba por mês — veja [Sincronização com Google Sheets](#sincronização-com-google-sheets).
+  aba por mês — veja [Sincronização com Google Sheets](#sincronização-com-google-sheets). Sem internet, as
+  alterações ficam guardadas no app ("Sem conexão · 3 alterações aguardando envio") e são enviadas sozinhas quando a
+  conexão volta.
+- **Backup automático** (*Configurações › Dados*): uma cópia diária do banco (notas, horas e histórico de uso) em
+  `backups\`, guardando os últimos 3, 7, 14 ou 30 dias; botão **Fazer backup agora** e **Restaurar** em qualquer
+  backup da lista (o app reinicia e guarda o banco atual como "antes de restaurar", então dá para desfazer).
+- **Diagnóstico** (*Configurações › Sobre*): versão, Windows, tamanho do banco, backups, status do Google Sheets e o log
+  recente (com filtro "Só erros"). **Copiar diagnóstico** gera um texto pronto para colar numa issue, sem a pasta do
+  seu usuário, a URL da planilha, tokens ou e-mails.
 - **Várias contas** (Claude Code em pastas diferentes e/ou login pelo navegador).
 - **Instância única**: abrir o app de novo só traz a janela existente.
 - **Iniciar com o Windows**: em *Configurações › Geral* ou no menu da bandeja (chave `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). Na mesma aba dá para ligar/desligar os avisos de uso.
@@ -166,7 +174,7 @@ planilha — o app não precisa da sua senha do Google.
 
 ### Configurar
 
-1. No app: *Configurações › Google Sheets* › **Copiar script** (o script já vem com um token secreto gerado para você).
+1. No app: *Configurações › Sheets* › **Copiar script** (o script já vem com um token secreto gerado para você).
 2. Na planilha: **Extensões › Apps Script**, apague o conteúdo de `Code.gs`, cole o script e salve.
 3. **Implantar › Nova implantação** › tipo **App da Web** › *Executar como*: **Eu** · *Quem pode acessar*:
    **Qualquer pessoa** › **Implantar** e autorize o acesso.
@@ -304,6 +312,7 @@ Tudo em `%LOCALAPPDATA%\ClaudeMonitoring\`:
 | `sheets.bin` | URL do App da Web + token do Google Sheets (criptografados com DPAPI) |
 | `tokens\*.bin` | tokens do login pelo navegador (criptografados com DPAPI) |
 | `events\*.jsonl` | eventos dos hooks |
+| `backups\usage-*.sqlite` | cópias do `usage.sqlite` (automáticas, manuais e "antes de restaurar") |
 | `app.log` | log de diagnóstico (sem segredos) |
 
 Para resetar, feche o app e apague a pasta. Variáveis úteis para desenvolvimento:

@@ -145,7 +145,16 @@ in the Start Menu and on the Desktop, and it already bundles .NET and the Window
   (total, Extra, Extra noturno). **Export**: the whole month or only the extras, as **PDF** (A4 report) or
   **XLSX** (dates and durations as Excel values, frozen header and a totals row with formulas).
 - **Google Sheets sync** (optional): notes from the Spreadsheet go to and come back from a Google spreadsheet with one
-  tab per month — see [Google Sheets sync](#google-sheets-sync).
+  tab per month — see [Google Sheets sync](#google-sheets-sync). Without internet, changes are kept in the app
+  ("Sem conexão · 3 alterações aguardando envio" — offline, 3 changes waiting to be sent) and are sent automatically
+  when the connection comes back.
+- **Automatic backup** (*Configurações › Dados* — Settings › Data): a daily copy of the database (notes, hours and
+  usage history) in `backups\`, keeping the last 3, 7, 14 or 30 days; a **Fazer backup agora** (Back up now) button and
+  **Restaurar** (Restore) on any backup in the list (the app restarts and keeps the current database as "antes de
+  restaurar" — before restore — so it can be undone).
+- **Diagnostics** (*Configurações › Sobre* — Settings › About): version, Windows, database size, backups, Google Sheets
+  status and the recent log (with an "only errors" filter). **Copiar diagnóstico** (Copy diagnostics) produces text
+  ready to paste into an issue, without your user folder, the spreadsheet URL, tokens or e-mail addresses.
 - **Multiple accounts** (Claude Code in different folders and/or browser login).
 - **Single instance**: opening the app again just brings up the existing window.
 - **Start with Windows**: in *Configurações › Geral* or in the tray menu (key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`). The same tab lets you turn the usage alerts on/off.
@@ -176,7 +185,7 @@ Web App on the spreadsheet itself — the app does not need your Google password
 
 ### Setup
 
-1. In the app: *Configurações › Google Sheets* › **Copiar script** (Copy script) (the script already comes with a
+1. In the app: *Configurações › Sheets* › **Copiar script** (Copy script) (the script already comes with a
    secret token generated for you).
 2. In the spreadsheet: **Extensions › Apps Script**, delete the contents of `Code.gs`, paste the script and save.
 3. **Deploy › New deployment** › type **Web app** › *Execute as*: **Me** · *Who has access*:
@@ -317,6 +326,7 @@ Everything is in `%LOCALAPPDATA%\ClaudeMonitoring\`:
 | `sheets.bin` | Google Sheets Web App URL + token (encrypted with DPAPI) |
 | `tokens\*.bin` | browser login tokens (encrypted with DPAPI) |
 | `events\*.jsonl` | hook events |
+| `backups\usage-*.sqlite` | copies of `usage.sqlite` (automatic, manual and "before restore") |
 | `app.log` | diagnostic log (no secrets) |
 
 To reset, close the app and delete the folder. Useful variables for development:
