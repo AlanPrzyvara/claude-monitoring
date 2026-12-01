@@ -41,6 +41,12 @@ public sealed class AppSettings
     public List<AccountConfig> Accounts { get; set; } = [];
     public double? WindowX { get; set; }
     public double? WindowY { get; set; }
+
+    /// <summary>Monitor + position relative to its work area (preferred over <see cref="WindowX"/>/<see cref="WindowY"/>).</summary>
+    public Windowing.WindowPlacement? WindowPlacement { get; set; }
+
+    /// <summary>Temporarily hides the floating window while another app is fullscreen on its monitor.</summary>
+    public bool HideInFullscreen { get; set; } = true;
     public double Zoom { get; set; } = 1.0;
     public bool Pinned { get; set; } = true;
 
@@ -71,6 +77,7 @@ public sealed class AppSettings
     public void Normalize()
     {
         Zoom = Math.Clamp(double.IsFinite(Zoom) ? Zoom : 1, MinZoom, MaxZoom);
+        if (WindowPlacement is { IsValid: false }) WindowPlacement = null; // falls back to WindowX/WindowY
         Appearance ??= new AppearanceSettings();
         Appearance.Normalize();
         Shortcuts = ClaudeMonitoring.Core.Accounts.Shortcuts.Normalize(Shortcuts);
