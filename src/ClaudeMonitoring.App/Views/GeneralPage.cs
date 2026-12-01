@@ -10,6 +10,7 @@ public sealed partial class GeneralPage : UserControl
     private readonly App _app;
     private readonly ToggleSwitch _autostart = NewSwitch();
     private readonly ToggleSwitch _notifications = NewSwitch();
+    private readonly UsageAlertsSettings _usageAlerts;
     private bool _loading;
 
     public GeneralPage(App app)
@@ -26,7 +27,9 @@ public sealed partial class GeneralPage : UserControl
         root.Children.Add(AccountsWindow.Header("Notificações"));
         var notes = new StackPanel { Spacing = 12 };
         notes.Children.Add(SwitchRow("Avisos de uso",
-            "Avisa ao chegar em 80% da sessão ou da semana e quando a janela de uso renova.", _notifications));
+            "Avisa ao chegar nas porcentagens escolhidas da sessão ou da semana e quando a janela de uso renova.", _notifications));
+        _usageAlerts = new UsageAlertsSettings(app); // thresholds + forecast alert (UsageAlertsSettings.cs)
+        notes.Children.Add(_usageAlerts);
         root.Children.Add(Theme.Card(notes, new Thickness(16, 14, 16, 16)));
 
         _autostart.Toggled += (_, _) =>
@@ -40,6 +43,7 @@ public sealed partial class GeneralPage : UserControl
             if (_loading) return;
             _app.Settings.NotificationsEnabled = _notifications.IsOn;
             _app.SaveSettings();
+            _usageAlerts.SetMasterEnabled(_notifications.IsOn);
         };
         Loaded += (_, _) => Load(); // the tray menu can change autostart while this page is cached
         Content = root;

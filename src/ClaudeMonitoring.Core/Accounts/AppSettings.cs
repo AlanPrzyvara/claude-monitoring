@@ -49,6 +49,12 @@ public sealed class AppSettings
     public bool DrawerOpen { get; set; }
     public string DrawerTab { get; set; } = "hours";
     public bool NotificationsEnabled { get; set; } = true;
+
+    /// <summary>Usage percentages that notify (once per window each). Missing in older settings → 80% only.</summary>
+    public List<int> AlertThresholds { get; set; } = [Alerts.AlertLogic.DefaultThreshold];
+
+    /// <summary>Notify once per session when the forecast says 100% is less than 30 min away.</summary>
+    public bool ForecastAlertEnabled { get; set; }
     public bool WindowVisible { get; set; } = true;
     public AppearanceSettings Appearance { get; set; } = new();
     public List<ShortcutBinding> Shortcuts { get; set; } = [];
@@ -76,6 +82,7 @@ public sealed class AppSettings
         Shortcuts = ClaudeMonitoring.Core.Accounts.Shortcuts.Normalize(Shortcuts);
         Sheets ??= new Sheets.SheetsSettings();
         Sheets.Normalize();
+        AlertThresholds = AlertThresholds is null ? [Alerts.AlertLogic.DefaultThreshold] : AlertThresholds.Where(t => t is > 0 and <= 100).Distinct().Order().ToList();
         if (Accounts.Count == 0)
         {
             Accounts.AddRange(CreateDefault().Accounts);

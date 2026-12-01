@@ -8,7 +8,7 @@ using Microsoft.Windows.AppNotifications.Builder;
 
 namespace ClaudeMonitoring.App;
 
-/// <summary>Windows toast notifications (80% alerts, renewals, test).</summary>
+/// <summary>Windows toast notifications (usage threshold and forecast alerts, renewals, test).</summary>
 public partial class App
 {
     private bool _notificationsRegistered;
@@ -48,10 +48,13 @@ public partial class App
                 .Where(x => x.s.HasUsage)
                 .Select(x => new AlertPeer(x.a.Id, x.a.Label, x.s.Usage!, x.s.Stale))
                 .ToList();
+            var now = DateTimeOffset.UtcNow;
+            var options = new AlertOptions(Settings.AlertThresholds.ToList(), Settings.ForecastAlertEnabled);
+            var sessionFullAt = options.ForecastAlert ? ViewModel.History.Forecast(account.Id, data, now).SessionFullAt : null;
             List<AlertMessage> messages;
             lock (_alertGate)
             {
-                messages = AlertLogic.Evaluate(account.Id, account.Label, data, peers, new DbAlertStore(_db), DateTimeOffset.UtcNow);
+                messages = AlertLogic.Evaluate(account.Id, account.Label, data, peers, new DbAlertStore(_db), now, options, sessionFullAt);
             }
             foreach (var m in messages) ShowNotification(m.Title, m.Body);
         }
