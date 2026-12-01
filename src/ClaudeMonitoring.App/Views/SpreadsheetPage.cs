@@ -42,6 +42,7 @@ public sealed partial class SpreadsheetPage : UserControl
     private readonly Button _sync = new() { Padding = new Thickness(0), CornerRadius = new CornerRadius(11), VerticalAlignment = VerticalAlignment.Center };
     private bool _monthMode = true;
     private DateTime _month = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime _day = DateTime.Today;
     private List<NoteLine> _shown = [];
 
     public SpreadsheetPage(NotesStore store, Func<IntPtr> ownerHwnd)
@@ -71,19 +72,21 @@ public sealed partial class SpreadsheetPage : UserControl
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var (track, items) = Theme.Segmented(["Hoje", "Mês"], 1, i =>
+        var (track, items) = Theme.Segmented(["Dia", "Mês"], 1, i =>
         {
             _monthMode = i == 1;
+            // "Dia" always opens on today (also when clicked again after browsing other days)
+            if (!_monthMode) _day = DateTime.Today;
             Reload();
         }, stretch: false);
         _mode = items;
         foreach (var t in items) t.MinWidth = 72;
         bar.Children.Add(track);
 
-        var prev = Theme.IconButton("\uE76B", "Mês anterior", 11);
-        prev.Click += (_, _) => { _month = _month.AddMonths(-1); Reload(); };
-        var next = Theme.IconButton("\uE76C", "Próximo mês", 11);
-        next.Click += (_, _) => { _month = _month.AddMonths(1); Reload(); };
+        var prev = Theme.IconButton("", "Anterior", 11);
+        prev.Click += (_, _) => Step(-1);
+        var next = Theme.IconButton("", "Próximo", 11);
+        next.Click += (_, _) => Step(1);
         _monthNav.Children.Add(prev);
         _monthNav.Children.Add(_period);
         _monthNav.Children.Add(next);
@@ -193,15 +196,25 @@ public sealed partial class SpreadsheetPage : UserControl
         return g;
     }
 
-    private (DateTime From, DateTime To) Range() => _monthMode ? NoteSheet.Month(_month.Year, _month.Month) : (DateTime.Today, DateTime.Today.AddDays(1));
+    private (DateTime From, DateTime To) Range() => _monthMode ? NoteSheet.Month(_month.Year, _month.Month) : (_day, _day.AddDays(1));
+
+    /// <summary>‹ › : previous / next month in "Mês", previous / next day in "Dia".</summary>
+    private void Step(int dir)
+    {
+        if (_monthMode) _month = _month.AddMonths(dir);
+        else _day = _day.AddDays(dir);
+        Reload();
+    }
 
     public void Reload() => Reload(force: true);
 
     /// <param name="force">rebuild even if the rows did not change (after this page's own edits)</param>
     private void Reload(bool force)
     {
-        _monthNav.Visibility = _monthMode ? Visibility.Visible : Visibility.Collapsed;
-        _period.Text = Capitalize(NoteSheet.MonthTitle(_month.Year, _month.Month));
+        var today = _day == DateTime.Today;
+        _period.Text = _monthMode
+            ? Capitalize(NoteSheet.MonthTitle(_month.Year, _month.Month))
+            : (today ? "Hoje, " : "") + Capitalize(_day.ToString(today ? "dd/MM/yyyy" : "ddd, dd/MM/yyyy", PtBr).Replace(".", ""));
         var (from, to) = Range();
         List<NoteLine> entries;
         try
@@ -221,7 +234,7 @@ public sealed partial class SpreadsheetPage : UserControl
         _shown = rows;
         _index.Clear();
         for (var i = 0; i < _shown.Count; i++) _index[_shown[i]] = i;
-        _emptyText.Text = _monthMode ? "Nenhuma anotação neste mês." : "Nenhuma anotação hoje.";
+        _emptyText.Text = _monthMode ? "Nenhuma anotação neste mês." : today ? "Nenhuma anotação hoje." : "Nenhuma anotação neste dia.";
         _empty.Visibility = _shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         _rows.ItemsSource = _shown.Cast<object>().ToList();
         UpdateTotals();
@@ -554,14 +567,16 @@ public sealed partial class SpreadsheetPage : UserControl
     private void AddRow()
     {
         var today = DateTime.Today;
-        var inShownMonth = !_monthMode || (today.Year == _month.Year && today.Month == _month.Month);
-        if (inShownMonth)
+        // today → also in the checklist; another day (or month) → a sheet-only entry on the day shown
+        var showsToday = _monthMode ? today.Year == _month.Year && today.Month == _month.Month : _day == today;
+        if (showsToday)
         {
             _store.AddQuick("Nova anotação", null, ExtraType.Normal, today, this);
         }
         else
         {
-            _store.Save(new NoteLine { Text = "Nova anotação", Date = NotesLogic.DayKey(_month), Live = false }, this);
+            var day = _monthMode ? _month : _day;
+            _store.Save(new NoteLine { Text = "Nova anotação", Date = NotesLogic.DayKey(day), Live = false }, this);
         }
         Reload();
         // focus the new row's text (the last "Nova anotação"); the repeater creates the row if it is off screen

@@ -114,7 +114,7 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   lateral — **Visão geral** (cartões das contas e gráfico do histórico de uso de 24 h / 7 / 30 dias), **Horas**,
   **Notas**, **Planilha** e **Configurações**. Lembra tamanho e posição.
 - **Planilha de notas**: toda anotação (checklist e nota rápida) vira uma linha com Data, Grupo, Anotação, Duração e
-  Tipo. Visões *Hoje* e *Mês* (‹ mês ›), edição direto na tabela (duração aceita `2:30`, `02:30`, `150` minutos ou
+  Tipo. Visões *Dia* e *Mês* (‹ › navegam entre dias ou meses; clicar em *Dia* volta para hoje), edição direto na tabela (duração aceita `2:30`, `02:30`, `150` minutos ou
   `1h30`), o tipo alterna com um clique (Normal → Extra → Extra noturno), adicionar e excluir linhas e totais do
   período (total, Extra, Extra noturno). **Exportar**: mês inteiro ou só os extras, em **PDF** (relatório A4) ou
   **XLSX** (datas e durações como valores do Excel, cabeçalho fixo e linha de totais com fórmulas).
