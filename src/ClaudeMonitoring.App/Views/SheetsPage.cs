@@ -100,6 +100,10 @@ public sealed partial class SheetsPage : UserControl
         test.Click += async (_, _) => await TestAsync(test);
         Grid.SetColumn(test, 1);
         urlRow.Children.Add(test);
+        steps.Children.Add(AccountsWindow.Note(
+            "Opcional — importação rápida (a primeira sincronização de um mês leva segundos em vez de minutos): no editor do Apps Script, " +
+            "em Serviços clique em + › \"Google Sheets API\" › Adicionar e salve. Depois Implantar › Gerenciar implantações › Editar (lápis) › " +
+            "Versão: Nova versão › Implantar (autorize se pedir). A URL não muda; \"Testar conexão\" mostra \"Importação rápida: ativada\"."));
         steps.Children.Add(Theme.Text("URL do App da Web", "CaptionTextStyle"));
         steps.Children.Add(urlRow);
         steps.Children.Add(_testResult);
