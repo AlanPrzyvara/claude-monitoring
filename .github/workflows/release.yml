@@ -1,0 +1,133 @@
+name: Release
+
+# Push a tag vX.Y.Z (matching <Version> in Directory.Build.props) to build and publish the Velopack release.
+# See docs/releases/README.md.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versão X.Y.Z (igual ao <Version> do Directory.Build.props no ref escolhido; cria a tag vX.Y.Z se não existir)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  NUGET_PACKAGES: ${{ github.workspace }}\.nuget\packages
+  VPK_VERSION: 1.2.161
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check version
+        id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $v = "$env:INPUT_VERSION".Trim().TrimStart('v') }
+          else { $v = $env:GITHUB_REF_NAME.Substring(1) }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') {
+            Write-Output "::error::Versão inválida '$v' (esperado X.Y.Z, tag vX.Y.Z)"; exit 1
+          }
+          $props = (Select-Xml -Path Directory.Build.props -XPath '//Version').Node.InnerText
+          if ($props -ne $v) {
+            Write-Output "::error file=Directory.Build.props::A tag/versão é $v, mas Directory.Build.props tem <Version>$props</Version> neste commit ($env:GITHUB_SHA). Atualize o <Version>, faça commit e crie a tag nesse commit."
+            exit 1
+          }
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            # an existing tag must point at the commit being built
+            # annotated tags list the tag object and the peeled commit (^{}); lightweight ones only the commit
+            $refs = @(git ls-remote --tags origin "refs/tags/v$v" "refs/tags/v$v^{}")
+            $line = @($refs | Where-Object { $_ -like '*^{}' }) + $refs | Select-Object -First 1
+            $tagSha = if ($line) { ($line -split '\s+')[0] }
+            if ($tagSha -and $tagSha -ne $env:GITHUB_SHA) {
+              Write-Output "::error::A tag v$v já existe e aponta para $tagSha, não para $env:GITHUB_SHA."; exit 1
+            }
+          }
+          gh release view "v$v" --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { Write-Output "::error::A release v$v já existe no GitHub."; exit 1 }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          Write-Output "Versão $v OK"
+          exit 0
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Cache NuGet
+        uses: actions/cache@v6
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - name: C# tests
+        run: dotnet test tests/ClaudeMonitoring.Core.Tests -c Release
+
+      - name: Apps Script tests (Node)
+        run: node --test integrations/google-sheets/test/code.test.js
+
+      - name: Install vpk
+        run: |
+          dotnet tool install -g vpk --version $env:VPK_VERSION
+          "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+
+      - name: Download previous release (for the delta)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $prev = Join-Path $env:RUNNER_TEMP previous
+          New-Item -ItemType Directory -Force $prev | Out-Null
+          vpk download github --repoUrl "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY" --token $env:GH_TOKEN --outputDir $prev
+          if ($LASTEXITCODE -ne 0) { Write-Output "::warning::Nenhuma release anterior baixada; a release sai sem delta." }
+          Get-ChildItem $prev
+          exit 0
+
+      - name: Build release (dotnet publish + vpk pack)
+        run: |
+          ./scripts/release.ps1 -Version ${{ steps.ver.outputs.version }} `
+            -PreviousDir (Join-Path $env:RUNNER_TEMP previous) -OutputRoot (Join-Path $env:RUNNER_TEMP releases)
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "releases/$env:VERSION"
+          $files = @(Get-ChildItem $out -File | ForEach-Object FullName)
+          if ($files.Count -lt 6) { Write-Output "::error::Esperava 6-7 arquivos em $out, achei $($files.Count)."; exit 1 }
+          $notes = "docs/releases/$env:VERSION.md"
+          $notesArgs = if (Test-Path $notes) { @('--notes-file', $notes) } else { @('--generate-notes') }
+          gh release create "v$env:VERSION" @files --title "v$env:VERSION" --target $env:GITHUB_SHA --latest @notesArgs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      # only when something failed after the build, so the packages can be inspected / uploaded by hand
+      - name: Upload build output (artifact)
+        if: failure() && steps.ver.outputs.version != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ steps.ver.outputs.version }}
+          path: ${{ runner.temp }}/releases/${{ steps.ver.outputs.version }}
+          if-no-files-found: ignore
+          retention-days: 7
