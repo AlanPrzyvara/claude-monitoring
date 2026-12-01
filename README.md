@@ -4,6 +4,10 @@
 
 <h1 align="center">Claude Monitoring</h1>
 
+<p align="center">
+  <a href="https://github.com/AlanPrzyvara/claude-monitoring/actions/workflows/ci.yml"><img src="https://github.com/AlanPrzyvara/claude-monitoring/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+</p>
+
 Monitor de uso do Claude para Windows: uma janelinha flutuante (e um ícone na bandeja) com quanto da
 **sessão de 5 horas** e do **limite semanal** você já gastou em cada conta, mais um registro de **horas
 trabalhadas com o Claude Code** e um checklist diário de **notas**.
@@ -208,9 +212,14 @@ dotnet run --project src/ClaudeMonitoring.App -p:Platform=x64
 # ou direto: src\ClaudeMonitoring.App\bin\Debug\net11.0-windows10.0.26100.0\win-x64\ClaudeMonitoring.exe
 ```
 
-### Gerar uma release (instalador)
+### Releases
 
-Requer o CLI do Velopack: `dotnet tool install -g vpk`.
+As releases são automáticas: atualize o `<Version>` do `Directory.Build.props`, escreva `docs/releases/X.Y.Z.md`,
+faça commit e envie a tag `vX.Y.Z` — o GitHub Actions roda os testes, gera o instalador e os pacotes de atualização
+e publica a release. Passo a passo em [docs/releases/README.md](docs/releases/README.md). Cada push e PR também
+passa pelo [CI](.github/workflows/ci.yml) (build x64 + testes).
+
+Para gerar localmente (requer o CLI do Velopack: `dotnet tool install -g vpk`):
 
 ```powershell
 ./scripts/release.ps1 -Version 0.3.0
@@ -218,9 +227,9 @@ Requer o CLI do Velopack: `dotnet tool install -g vpk`.
 
 O script publica o app (Release, win-x64, self-contained) e roda `vpk pack` com o id **`ClaudeMonitoring.App`**
 (não use `ClaudeMonitoring`: o Velopack instala em `%LOCALAPPDATA%\<id>` e apaga essa pasta ao desinstalar, e os
-dados ficam em `%LOCALAPPDATA%\ClaudeMonitoring`). A saída fica em `releases/` (ignorada pelo git). Crie a release
-`vX.Y.Z` no GitHub e envie **todos** os arquivos de `releases/`: o `Setup.exe`, o(s) `.nupkg`, `releases.win.json`,
-`RELEASES`, `assets.win.json` e o zip portátil — o atualizador precisa deles.
+dados ficam em `%LOCALAPPDATA%\ClaudeMonitoring`). A saída fica em `releases/X.Y.Z` (ignorada pelo git); uma release
+`vX.Y.Z` precisa de **todos** esses arquivos: o `Setup.exe`, o(s) `.nupkg`, `releases.win.json`, `RELEASES`,
+`assets.win.json` e o zip portátil — o atualizador precisa deles.
 
 No Visual Studio: abra `ClaudeMonitoring.slnx`, escolha a plataforma **x64**, defina
 `ClaudeMonitoring.App` como projeto de inicialização e pressione F5.
