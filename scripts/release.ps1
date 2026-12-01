@@ -10,15 +10,27 @@
   The delta is built against the newest earlier version folder in ./releases (its full package is copied in
   temporarily and removed afterwards, so each folder holds only its own version).
   Requires the Velopack CLI: dotnet tool install -g vpk
+
+.EXAMPLE
+  ./scripts/release.ps1 -Version 0.5.0 -PreviousDir $env:RUNNER_TEMP/previous -OutputRoot $env:RUNNER_TEMP/releases
+
+  Used by .github/workflows/release.yml: the previous release comes from `vpk download github` into -PreviousDir
+  (any folder holding <id>-<v>-full.nupkg + releases.win.json) instead of a version folder in ./releases, and the
+  output goes to <OutputRoot>/<Version>.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Version,
-    [string]$Runtime = "win-x64"
+    [string]$Runtime = "win-x64",
+    # folder with the previous release's full package + releases.win.json (default: newest earlier folder in OutputRoot)
+    [string]$PreviousDir,
+    # where the <Version> folder is created (default: ./releases)
+    [string]$OutputRoot
 )
 $ErrorActionPreference = "Stop"
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "Versão inválida '$Version' (esperado X.Y.Z)" }
 $root = Split-Path -Parent $PSScriptRoot
 $publish = Join-Path ([IO.Path]::GetTempPath()) "claude-monitoring-publish-$Version"
-$releases = Join-Path $root "releases"
+$releases = if ($OutputRoot) { [IO.Path]::GetFullPath($OutputRoot) } else { Join-Path $root "releases" }
 $out = Join-Path $releases $Version
 
 if (-not (Get-Command vpk -ErrorAction SilentlyContinue)) { throw "vpk não encontrado. Instale com: dotnet tool install -g vpk" }
@@ -33,16 +45,29 @@ if ($LASTEXITCODE -ne 0) { throw "dotnet publish falhou" }
 # previous version (highest folder below this one) → its full package + feed let vpk build the delta
 New-Item -ItemType Directory -Force $out | Out-Null
 $current = [version]$Version
-$previous = Get-ChildItem $releases -Directory -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and [version]$_.Name -lt $current } |
-    Sort-Object { [version]$_.Name } | Select-Object -Last 1
+if ($PreviousDir) {
+    if (-not (Test-Path $PreviousDir -PathType Container)) { throw "-PreviousDir não existe: $PreviousDir" }
+    $previous = Get-Item $PreviousDir
+} else {
+    $previous = Get-ChildItem $releases -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and [version]$_.Name -lt $current } |
+        Sort-Object { [version]$_.Name } | Select-Object -Last 1
+}
+# only full packages of an EARLIER version (a re-run must not borrow its own version)
+$fullPkgs = @(if ($previous) {
+    Get-ChildItem $previous.FullName -File -Filter "*-full.nupkg" |
+        Where-Object { $_.Name -match '-(\d+\.\d+\.\d+)-full\.nupkg$' -and [version]$Matches[1] -lt $current }
+})
 $borrowed = @()
-if ($previous) {
-    Write-Host "==> delta a partir de $($previous.Name)"
-    foreach ($f in Get-ChildItem $previous.FullName -File | Where-Object { $_.Name -like "*-full.nupkg" -or $_.Name -eq "releases.win.json" }) {
+if ($fullPkgs.Count -gt 0) {
+    Write-Host "==> delta a partir de $($fullPkgs.Name -join ', ')"
+    $items = $fullPkgs + @(Get-ChildItem $previous.FullName -File -Filter "releases.win.json")
+    foreach ($f in $items) {
         $dest = Join-Path $out $f.Name
         if (-not (Test-Path $dest)) { Copy-Item $f.FullName $dest; if ($f.Name -like "*-full.nupkg") { $borrowed += $dest } }
     }
+} else {
+    Write-Host "==> sem versão anterior: só o pacote completo (sem delta)"
 }
 
 Write-Host "==> vpk pack"
