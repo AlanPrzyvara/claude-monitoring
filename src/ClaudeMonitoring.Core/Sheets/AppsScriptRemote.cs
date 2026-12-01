@@ -28,7 +28,7 @@ public sealed class AppsScriptRemote(string url, string token, HttpClient http) 
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            throw new SheetsRemoteException("Sem conexão com o Google (" + ex.Message + ").", ex);
+            throw new SheetsOfflineException("Sem conexão com o Google (" + ex.Message + ").", ex);
         }
         var body = await response.Content.ReadAsStringAsync(ct);
         if (!response.IsSuccessStatusCode)

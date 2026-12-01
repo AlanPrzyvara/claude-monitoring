@@ -67,15 +67,22 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
     private bool InScope(NoteLine e, string startKey, bool linked) =>
         !string.IsNullOrWhiteSpace(e.Text) && string.CompareOrdinal(e.Date, startKey) >= 0 && (linked || e.Kind != NoteLineKind.Group);
 
-    /// <summary>Local estimate of entries not yet in the sheet (new or changed since the last sync).</summary>
+    /// <summary>
+    /// Local estimate of app changes not yet in the sheet: new or changed entries, plus linked entries deleted in
+    /// the app (their row is still in the sheet). Works offline: it only reads the local database.
+    /// </summary>
     public int CountPending()
     {
         var s = settings();
         var startKey = NotesLogic.DayKey(s.Start);
         var states = _db.LoadSheetSync().ToDictionary(x => x.EntryId);
-        return store.Range(s.Start, s.Start.AddYears(100))
-            .Count(e => InScope(e, startKey, states.ContainsKey(e.Id))
-                        && (!states.TryGetValue(e.Id, out var st) || st.LastHash != HashApp(e, LastDefaultProject)));
+        var entries = store.Range(s.Start, s.Start.AddYears(100));
+        var present = entries.Select(e => e.Id).ToHashSet();
+        var changed = entries.Count(e => InScope(e, startKey, states.ContainsKey(e.Id))
+                                         && (!states.TryGetValue(e.Id, out var st) || st.LastHash != HashApp(e, LastDefaultProject)));
+        // linked but gone from the range: deleted in the app (an entry moved before the start date is only unlinked)
+        var deleted = states.Keys.Count(id => !present.Contains(id) && _db.LoadNoteEntry(id) is null);
+        return changed + deleted;
     }
 
     // ---------- sync ----------

@@ -106,3 +106,6 @@ public class SheetsRemoteException(string message, Exception? inner = null) : Ex
 
 /// <summary>The script is still working on a previous call (it holds the spreadsheet lock): try again shortly.</summary>
 public sealed class SheetsBusyException() : SheetsRemoteException("A planilha ainda está processando a sincronização anterior.");
+
+/// <summary>The request never reached Google (no network, DNS, timeout): changes simply wait for the next sync.</summary>
+public sealed class SheetsOfflineException(string message, Exception? inner = null) : SheetsRemoteException(message, inner);

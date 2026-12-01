@@ -38,7 +38,15 @@ public sealed class SheetsService : IDisposable
         {
             if (_engine is not null && ReferenceEquals(source, _engine)) return; // our own pulls
             if (IsActive) Schedule(Debounce);
+            else RefreshPending();
         };
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
+    }
+
+    /// <summary>Back online: send what waited instead of finishing the backoff.</summary>
+    private void OnNetworkChanged(object? sender, System.Net.NetworkInformation.NetworkAvailabilityEventArgs e)
+    {
+        if (e.IsAvailable && Offline && IsActive) Schedule(TimeSpan.FromSeconds(3));
     }
 
     public SheetsSettings Options => _settings.Sheets;
@@ -69,6 +77,12 @@ public sealed class SheetsService : IDisposable
     public string? Progress { get; private set; }
     public string? MostRecentTab { get; private set; }
     public int Pending { get; private set; }
+
+    /// <summary>The last attempt could not reach Google; local changes wait (nothing is lost) and are sent later.</summary>
+    public bool Offline { get; private set; }
+
+    /// <summary>When the next automatic attempt runs (shown while offline).</summary>
+    public DateTimeOffset? NextAttempt { get; private set; }
     public int ConflictsResolved { get; private set; }
     public bool Running { get; private set; }
     public SheetsSyncResult? LastResult { get; private set; }
@@ -196,6 +210,7 @@ public sealed class SheetsService : IDisposable
             LastResult = result;
             LastSync = DateTimeOffset.Now;
             LastError = null;
+            Offline = false;
             Warning = result.Warning;
             MostRecentTab = result.MostRecentTab;
             ConflictsResolved += result.Conflicts;
@@ -215,9 +230,20 @@ public sealed class SheetsService : IDisposable
             Progress = "Planilha ocupada com a sincronização anterior — tentando de novo…";
             next = TimeSpan.FromSeconds(20);
         }
+        catch (SheetsOfflineException ex)
+        {
+            // no network / Google unreachable: not an error for the user, the changes are queued locally
+            _failures++;
+            Offline = true;
+            LastError = null;
+            Progress = null;
+            if (_failures == 1) Log.Info("sheets offline: " + ex.Message);
+            next = TimeSpan.FromSeconds(Math.Min(120, 15 * _failures));
+        }
         catch (Exception ex)
         {
             _failures++;
+            Offline = false;
             LastError = ex is SheetsRemoteException ? ex.Message : "Falha na sincronização: " + ex.Message;
             Log.Error("sheets sync failed", ex);
             next = TimeSpan.FromSeconds(Math.Min(MaxBackoff.TotalSeconds, 5 * Math.Pow(2, _failures)));
@@ -234,26 +260,32 @@ public sealed class SheetsService : IDisposable
             {
                 // keep the previous count
             }
+            NextAttempt = IsActive ? DateTimeOffset.Now + next : null;
             StatusChanged?.Invoke();
             if (IsActive) Schedule(next);
         }
     }
 
-    /// <summary>Short pt-BR status for indicators: (text, kind) with kind "ok" | "pending" | "error" | "off".</summary>
+    /// <summary>Short pt-BR status for indicators: (text, kind) with kind "ok" | "pending" | "offline" | "error" | "off".</summary>
     public (string Text, string Kind) Summary()
     {
         if (!IsActive) return ("Google Sheets desativado", "off");
         if (Running) return (Progress ?? "Sincronizando…", "pending");
         if (Progress is not null) return (Progress, "pending");
+        if (Offline)
+        {
+            return (Pending > 0 ? $"Sem conexão · {Pending} {(Pending == 1 ? "alteração aguardando" : "alterações aguardando")} envio" : "Sem conexão com o Google", "offline");
+        }
         if (LastError is not null) return ("Erro na sincronização", "error");
         if (Warning is not null) return (Warning, "error");
-        if (Pending > 0) return ($"{Pending} pendente(s)", "pending");
+        if (Pending > 0) return ($"{Pending} {(Pending == 1 ? "alteração aguardando" : "alterações aguardando")} envio", "pending");
         return (LastSync is { } t ? $"Sincronizado às {t:HH:mm}" : "Aguardando sincronização", "ok");
     }
 
     public void Dispose()
     {
         _disposed = true;
+        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
         _timer.Dispose();
         _http.Dispose();
     }

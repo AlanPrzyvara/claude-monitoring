@@ -258,11 +258,12 @@ public sealed partial class SheetsPage : UserControl
         var parts = new List<string>
         {
             "Último sync: " + (s.LastSync is { } t ? t.ToString("dd/MM HH:mm:ss", CultureInfo.InvariantCulture) : "nunca"),
-            $"Pendentes: {s.Pending}",
+            $"Aguardando envio: {s.Pending}",
             $"Conflitos resolvidos (planilha venceu): {s.ConflictsResolved}",
         };
         if (s.MostRecentTab is not null) parts.Add($"Aba de destino: {s.MostRecentTab}");
         if (s.LastError is not null) parts.Add("Erro: " + s.LastError);
+        if (s.Offline) parts.Add("Sem conexão: as alterações ficam salvas no app" + (s.NextAttempt is { } at ? $" · nova tentativa às {at:HH:mm:ss}" : ""));
         if (s.LastResult is { } r && r.Changes > 0)
             parts.Add($"Última rodada: {r.CreatedRemote + r.Pushed} enviada(s), {r.CreatedLocal + r.Pulled} recebida(s), {r.DeletedRemote + r.DeletedLocal} removida(s)");
         _statusDetail.Text = string.Join("  ·  ", parts);

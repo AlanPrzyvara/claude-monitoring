@@ -83,7 +83,7 @@ internal sealed class FakeSheet : ISheetsRemote
 
     public Task<SheetsInfo> InfoAsync(bool light, CancellationToken ct)
     {
-        if (Offline) throw new SheetsRemoteException("offline");
+        if (Offline) throw new SheetsOfflineException("offline");
         InfoCalls++;
         return Task.FromResult(new SheetsInfo { Tabs = Tabs.ToList() });
     }
@@ -95,7 +95,7 @@ internal sealed class FakeSheet : ISheetsRemote
     public int MaxOpsPerCall { get; set; } = int.MaxValue;
 
     public Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, string? target, CancellationToken ct) =>
-        Offline ? throw new SheetsRemoteException("offline")
+        Offline ? throw new SheetsOfflineException("offline")
             : Task.FromResult(new SheetsList
             {
                 Rows = Rows.Where(r => tabs.Contains(r.Tab) && !(ListIncomplete && r.Id.Length == 0)).Select(Clone).ToList(),
@@ -107,7 +107,7 @@ internal sealed class FakeSheet : ISheetsRemote
     public Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct)
     {
         ApplyCalls++;
-        if (Offline) throw new SheetsRemoteException("offline");
+        if (Offline) throw new SheetsOfflineException("offline");
         var results = new List<SheetOpResult>();
         foreach (var op in ops.Take(MaxOpsPerCall))
         {
@@ -261,6 +261,24 @@ public class SheetsSyncEngineTests
     }
 
     [Fact]
+    public async Task DeletionWhileOfflineCountsAsPendingUntilSent()
+    {
+        var n = Note("2026-12-02", "Apagar offline");
+        Note("2026-12-03", "Fica");
+        await Sync();
+        Assert.Equal(0, _engine.CountPending());
+        _store.Delete(n);
+        _sheet.Offline = true;
+        await Assert.ThrowsAsync<SheetsOfflineException>(Sync);
+        Assert.Equal(1, _engine.CountPending());
+        _sheet.Offline = false;
+        var r = await Sync();
+        Assert.Equal(1, r.DeletedRemote);
+        Assert.Equal(0, _engine.CountPending());
+        Assert.Single(_sheet.Rows);
+    }
+
+    [Fact]
     public async Task DeletedInSheetDeletesNote()
     {
         Note("2026-12-02", "Apagar");
@@ -302,7 +320,7 @@ public class SheetsSyncEngineTests
     {
         Note("2026-12-02", "Offline 1");
         _sheet.Offline = true;
-        await Assert.ThrowsAsync<SheetsRemoteException>(Sync);
+        await Assert.ThrowsAsync<SheetsOfflineException>(Sync);
         Assert.Equal(1, _engine.CountPending());
         Assert.Single(App());
 
@@ -559,6 +577,19 @@ public class AppsScriptRemoteTests
     {
         var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t", new HttpClient(new StubHandler("<html>login</html>")));
         await Assert.ThrowsAsync<SheetsRemoteException>(() => remote.InfoAsync(light: false, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task NetworkFailureIsReportedAsOffline()
+    {
+        var remote = new AppsScriptRemote("https://script.google.com/macros/s/x/exec", "t", new HttpClient(new ThrowingHandler()));
+        await Assert.ThrowsAsync<SheetsOfflineException>(() => remote.InfoAsync(light: false, CancellationToken.None));
+    }
+
+    private sealed class ThrowingHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            throw new HttpRequestException("No such host is known.");
     }
 
     private sealed class StubHandler(string body) : HttpMessageHandler

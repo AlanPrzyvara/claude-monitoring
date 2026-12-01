@@ -953,12 +953,17 @@ public sealed partial class SpreadsheetPage : UserControl
         {
             "error" => (Theme.WarningSoft, Theme.Warning, "\uE7BA"),
             "pending" => (Theme.Get<Brush>("ControlFillBrush"), Theme.TextSecondary, "\uE895"),
+            "offline" => (Theme.Get<Brush>("ControlFillBrush"), Theme.TextSecondary, "\uF384"),
             _ => (Theme.Get<Brush>("ControlFillBrush"), Theme.Success, "\uE73E"),
         };
         var chip = Theme.Chip("Sheets · " + (text.Length > 48 ? text[..48] + "…" : text), bg, fg, glyph);
         chip.Padding = new Thickness(9, 3, 10, 4);
         _sync.Content = chip;
-        ToolTipService.SetToolTip(_sync, (s.LastError ?? s.Warning ?? text) + "\nClique para sincronizar agora.");
+        var tip = s.Offline
+            ? "Sem conexão com o Google. Suas alterações ficam salvas no app e são enviadas assim que a conexão voltar" +
+              (s.NextAttempt is { } at ? $" (próxima tentativa às {at:HH:mm:ss})." : ".")
+            : s.LastError ?? s.Warning ?? text;
+        ToolTipService.SetToolTip(_sync, tip + "\nClique para sincronizar agora.");
     }
 
     private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpper(s[0], PtBr) + s[1..];
