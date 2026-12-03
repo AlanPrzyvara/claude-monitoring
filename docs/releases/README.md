@@ -36,7 +36,7 @@ branch escolhido tem que ser igual, e a tag é criada no commit compilado (se j�
   corrija e crie de novo.
 - **Falhou depois de compilar**: os arquivos ficam como *artifact* da execução por 7 dias.
 - **A release já existe**: o workflow não sobrescreve; apague a release no GitHub antes de rodar de novo.
-- Gerar localmente continua funcionando: `./scripts/release.ps1 -Version X.Y.Z` (saída em `releases/X.Y.Z`).
+- Gerar localmente continua funcionando: `./scripts/release.ps1 -Version X.Y.Z` (saída em `releases/X.Y.Z`). Para isso é preciso ter as ferramentas de compilação C++ do Visual Studio (MSVC), porque o executável do hook é compilado em código nativo (NativeAOT).
 
 ## Custo
 
