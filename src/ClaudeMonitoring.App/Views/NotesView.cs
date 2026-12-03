@@ -49,12 +49,6 @@ public sealed partial class NotesView : UserControl
         if (width is { } w) Width = w;
         else HorizontalAlignment = HorizontalAlignment.Stretch;
         _doc = _store.LoadLive(DateTime.Today);
-        // quick notes / spreadsheet edits: reload the checklist (our own saves are ignored)
-        _store.Changed += source =>
-        {
-            if (ReferenceEquals(source, this)) return;
-            DispatcherQueue.TryEnqueue(ReloadFromStore);
-        };
         _title.Style = Theme.Style("BodyStrongTextStyle");
         _historyChip = Theme.Chip("histórico", Theme.WarningSoft, Theme.Warning, "\uE81C");
         _historyChip.Visibility = Visibility.Collapsed;
@@ -87,17 +81,41 @@ public sealed partial class NotesView : UserControl
         _dayTimer.Tick += (_, _) => CheckDay();
 
         Content = BuildLayout();
+        // the store lives as long as the app: subscribed only while shown, so a closed dashboard is not kept alive
         Loaded += (_, _) =>
         {
+            _store.Changed += OnStoreChanged;
+            // changes made while hidden were not heard
+            if (_stale) ReloadFromStore();
+            _stale = false;
             CheckDay();
             _dayTimer.Start();
         };
         Unloaded += (_, _) =>
         {
+            _store.Changed -= OnStoreChanged;
+            _stale = true;
             _dayTimer.Stop();
             SaveNow();
         };
         ShowLive();
+    }
+
+    private bool _stale;
+    private volatile bool _reloadPending;
+
+    /// <summary>Quick notes / spreadsheet edits / sync: reload the checklist once per burst (our own saves are ignored).</summary>
+    private void OnStoreChanged(object? source)
+    {
+        if (ReferenceEquals(source, this) || _reloadPending) return;
+        _reloadPending = true;
+        var queued = DispatcherQueue?.TryEnqueue(() =>
+        {
+            _reloadPending = false;
+            if (IsLoaded) ReloadFromStore();
+            else _stale = true;
+        });
+        if (queued != true) _reloadPending = false;
     }
 
     private UIElement BuildLayout()

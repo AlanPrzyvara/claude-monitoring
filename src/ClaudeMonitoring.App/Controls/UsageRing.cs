@@ -33,6 +33,10 @@ public sealed partial class UsageRing : UserControl
     private readonly TextBlock _unit;
     private readonly Grid _root;
     private readonly double _size;
+    // created once and updated in place: Draw runs every frame of the animation
+    private readonly ArcSegment _arcSegment;
+    private readonly ArcSegment _haloSegment;
+    private Color? _color;
 
     private double _shown;      // percent currently drawn (animated)
     private double _from;
@@ -84,12 +88,14 @@ public sealed partial class UsageRing : UserControl
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
             Opacity = 0.16,
+            Data = ArcGeometry(size, out _haloSegment),
         };
         _arc = new Path
         {
             StrokeThickness = Stroke,
             StrokeStartLineCap = PenLineCap.Round,
             StrokeEndLineCap = PenLineCap.Round,
+            Data = ArcGeometry(size, out _arcSegment),
         };
 
         var label = new StackPanel
@@ -187,27 +193,43 @@ public sealed partial class UsageRing : UserControl
         Draw(_from + (_to - _from) * eased);
     }
 
+    /// <summary>Arc from 12 o'clock; Draw moves its end point.</summary>
+    private static PathGeometry ArcGeometry(double size, out ArcSegment segment)
+    {
+        var radius = (size - Stroke) / 2;
+        segment = new ArcSegment { Size = new Size(radius, radius), SweepDirection = SweepDirection.Clockwise };
+        var figure = new PathFigure { StartPoint = new Point(size / 2, size / 2 - radius), IsClosed = false, IsFilled = false };
+        figure.Segments.Add(segment);
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+        return geometry;
+    }
+
     private void Draw(double value)
     {
         _shown = value;
         var target = (int)Math.Round(_to);
         var color = Theme.LevelColor(target);
-        var stroke = new LinearGradientBrush
+        if (_color != color)
         {
-            StartPoint = new Point(0, 0),
-            EndPoint = new Point(1, 1),
-            GradientStops =
+            _color = color;
+            var stroke = new LinearGradientBrush
             {
-                new GradientStop { Color = Theme.Mix(color, Color.FromArgb(255, 255, 255, 255), 0.35), Offset = 0 },
-                new GradientStop { Color = color, Offset = 0.6 },
-                new GradientStop { Color = Theme.Mix(color, Color.FromArgb(255, 0, 0, 0), 0.12), Offset = 1 },
-            },
-        };
-        var haloBrush = new SolidColorBrush(color);
-        _arc.Stroke = stroke;
-        _full.Stroke = stroke;
-        _halo.Stroke = haloBrush;
-        _fullHalo.Stroke = haloBrush;
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(1, 1),
+                GradientStops =
+                {
+                    new GradientStop { Color = Theme.Mix(color, Color.FromArgb(255, 255, 255, 255), 0.35), Offset = 0 },
+                    new GradientStop { Color = color, Offset = 0.6 },
+                    new GradientStop { Color = Theme.Mix(color, Color.FromArgb(255, 0, 0, 0), 0.12), Offset = 1 },
+                },
+            };
+            var haloBrush = new SolidColorBrush(color);
+            _arc.Stroke = stroke;
+            _full.Stroke = stroke;
+            _halo.Stroke = haloBrush;
+            _fullHalo.Stroke = haloBrush;
+        }
         _number.Text = ((int)Math.Round(value)).ToString();
 
         var fraction = Math.Clamp(value, 0, 100) / 100.0;
@@ -220,27 +242,8 @@ public sealed partial class UsageRing : UserControl
         var radius = (_size - Stroke) / 2;
         var center = _size / 2;
         var angle = fraction * 2 * Math.PI;
-        var figure = new PathFigure { StartPoint = new Point(center, center - radius), IsClosed = false, IsFilled = false };
-        figure.Segments.Add(new ArcSegment
-        {
-            Point = new Point(center + radius * Math.Sin(angle), center - radius * Math.Cos(angle)),
-            Size = new Size(radius, radius),
-            IsLargeArc = fraction > 0.5,
-            SweepDirection = SweepDirection.Clockwise,
-        });
-        var geometry = new PathGeometry();
-        geometry.Figures.Add(figure);
-        _arc.Data = geometry;
-        var haloGeometry = new PathGeometry();
-        var haloFigure = new PathFigure { StartPoint = figure.StartPoint, IsClosed = false, IsFilled = false };
-        haloFigure.Segments.Add(new ArcSegment
-        {
-            Point = ((ArcSegment)figure.Segments[0]).Point,
-            Size = new Size(radius, radius),
-            IsLargeArc = fraction > 0.5,
-            SweepDirection = SweepDirection.Clockwise,
-        });
-        haloGeometry.Figures.Add(haloFigure);
-        _halo.Data = haloGeometry;
+        var end = new Point(center + radius * Math.Sin(angle), center - radius * Math.Cos(angle));
+        _arcSegment.Point = _haloSegment.Point = end;
+        _arcSegment.IsLargeArc = _haloSegment.IsLargeArc = fraction > 0.5;
     }
 }

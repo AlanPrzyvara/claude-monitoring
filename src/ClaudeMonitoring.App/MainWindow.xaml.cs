@@ -33,6 +33,7 @@ public sealed partial class MainWindow : Window
     private readonly Action<string?> _refreshRequested;
     private readonly OverlappedPresenter _presenter;
     private readonly DispatcherQueueTimer _captionTimer;
+    private readonly DispatcherQueueTimer _zoomSaveTimer;
     private readonly Dictionary<string, DateTimeOffset> _lastCardRefresh = [];
     private DateTimeOffset _lastBackgroundRefresh = DateTimeOffset.MinValue;
 
@@ -117,7 +118,12 @@ public sealed partial class MainWindow : Window
         _captionTimer = DispatcherQueue.CreateTimer();
         _captionTimer.Interval = TimeSpan.FromSeconds(30);
         _captionTimer.Tick += (_, _) => ViewModel.RefreshCaptions();
-        _captionTimer.Start();
+        // the timers only run while the window is on screen (started by the first show)
+        ShownChanged += OnShownChanged;
+        _zoomSaveTimer = DispatcherQueue.CreateTimer();
+        _zoomSaveTimer.Interval = TimeSpan.FromMilliseconds(600);
+        _zoomSaveTimer.IsRepeating = false;
+        _zoomSaveTimer.Tick += (_, _) => _saveSettings();
 
         UpdatePinVisual();
         UpdateStatusDot();
@@ -126,6 +132,11 @@ public sealed partial class MainWindow : Window
         ApplyFullscreenSetting();
         Closed += (_, _) =>
         {
+            if (_zoomSaveTimer.IsRunning)
+            {
+                _zoomSaveTimer.Stop();
+                _saveSettings();
+            }
             _captionTimer.Stop();
             _resizeTimer.Stop();
             _replaceTimer?.Stop();
@@ -247,6 +258,20 @@ public sealed partial class MainWindow : Window
         ShownChanged?.Invoke(false);
     }
 
+    private void OnShownChanged(bool shown)
+    {
+        if (shown)
+        {
+            ViewModel.RefreshCaptions();
+            _captionTimer.Start();
+            if (_settings.HideInFullscreen) _fullscreenPoll?.Start();
+            return;
+        }
+        _captionTimer.Stop();
+        // auto-hidden for a fullscreen app: keep polling so the window comes back when it ends
+        if (!_settings.WindowVisible) _fullscreenPoll?.Stop();
+    }
+
     public void ToggleWindow()
     {
         if (AppWindow.IsVisible) HideWindow();
@@ -344,7 +369,9 @@ public sealed partial class MainWindow : Window
         var delta = e.GetCurrentPoint(RootGrid).Properties.MouseWheelDelta;
         var zoom = Math.Round(_settings.Zoom + (delta > 0 ? 0.1 : -0.1), 2);
         _settings.Zoom = Math.Clamp(zoom, AppSettings.MinZoom, AppSettings.MaxZoom);
-        _saveSettings();
+        // one save after the wheel stops, not one per notch
+        _zoomSaveTimer.Stop();
+        _zoomSaveTimer.Start();
         ResizeToContent();
         e.Handled = true;
     }

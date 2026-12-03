@@ -133,6 +133,13 @@ public sealed partial class DashboardWindow : Window
             page = _factories[tag]();
             _pages[tag] = page;
         }
+        if (ReferenceEquals(page, _shown))
+        {
+            // already on screen: re-adding it could raise Unloaded after Loaded and drop its subscriptions
+            if (page is OverviewPage o) o.ReloadChart();
+            return;
+        }
+        _shown = page;
         // the spreadsheet manages its own scrolling (sticky header/footer)
         var full = tag == "sheet";
         _scroller.Content = null;
@@ -141,10 +148,10 @@ public sealed partial class DashboardWindow : Window
         else _scroller.Content = page;
         _scroller.Visibility = full ? Visibility.Collapsed : Visibility.Visible;
         _fullHost.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
-        if (page is OverviewPage o) o.RenderChart();
-        if (page is Grid { Tag: HoursView h }) _ = h.ReloadAsync();
-        if (page is SpreadsheetPage s) s.Reload();
+        // each page reloads its data in Loaded (also when it comes back), so nothing is read twice here
     }
+
+    private UIElement? _shown;
 
     public void BringToFront()
     {

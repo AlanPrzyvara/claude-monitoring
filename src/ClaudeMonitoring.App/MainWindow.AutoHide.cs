@@ -11,7 +11,8 @@ namespace ClaudeMonitoring.App;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private static readonly TimeSpan FullscreenPollInterval = TimeSpan.FromSeconds(2);
+    // fallback only: the WinEvent hooks (foreground + its moves/resizes) catch the changes right away
+    private static readonly TimeSpan FullscreenPollInterval = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan FullscreenEventDelay = TimeSpan.FromMilliseconds(150);
 
     private readonly FullscreenAutoHide _autoHide = new();
@@ -42,7 +43,8 @@ public sealed partial class MainWindow
             _fullscreenDelay.IsRepeating = false;
             _fullscreenDelay.Tick += (_, _) => EvaluateFullscreen();
         }
-        _fullscreenPoll.Start();
+        // hidden by the user: nothing to hide or bring back until it is shown (OnShownChanged restarts it)
+        if (_settings.WindowVisible) _fullscreenPoll.Start();
         if (_foregroundHook != IntPtr.Zero) return;
         try
         {
