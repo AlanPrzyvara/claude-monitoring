@@ -53,6 +53,9 @@ public sealed partial class HoursView : UserControl
     private readonly HashSet<string> _expandedProjects = new(StringComparer.OrdinalIgnoreCase);
 
     private Dictionary<string, string> _projectColors = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _customColors = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>What the screen shows (report + view state): a reload that changes nothing does not rebuild it.</summary>
+    private string? _renderedKey;
     private ReportPeriod _period = ReportPeriod.DayOf(DateTime.Today);
     private string? _project;
     private HoursReport? _report;
@@ -72,12 +75,26 @@ public sealed partial class HoursView : UserControl
         _total.Style = Theme.Style("DisplayTextStyle");
         _subtotal.Style = Theme.Style("CaptionTextStyle");
         Content = BuildLayout();
-        _hours.ImportingChanged += importing => DispatcherQueue.TryEnqueue(() =>
-            _importing.Visibility = importing ? Visibility.Visible : Visibility.Collapsed);
-        _hours.DataChanged += () => DispatcherQueue.TryEnqueue(ReloadThrottled);
         _importing.Visibility = _hours.IsImporting ? Visibility.Visible : Visibility.Collapsed;
-        Loaded += (_, _) => _ = ReloadAsync();
+        // the hours service lives as long as the app: subscribed only while shown, so a closed dashboard is not kept alive
+        Loaded += (_, _) =>
+        {
+            _hours.ImportingChanged += OnImportingChanged;
+            _hours.DataChanged += OnDataChanged;
+            _importing.Visibility = _hours.IsImporting ? Visibility.Visible : Visibility.Collapsed;
+            _ = ReloadAsync();
+        };
+        Unloaded += (_, _) =>
+        {
+            _hours.ImportingChanged -= OnImportingChanged;
+            _hours.DataChanged -= OnDataChanged;
+        };
     }
+
+    private void OnImportingChanged(bool importing) => DispatcherQueue?.TryEnqueue(() =>
+        _importing.Visibility = importing ? Visibility.Visible : Visibility.Collapsed);
+
+    private void OnDataChanged() => DispatcherQueue?.TryEnqueue(ReloadThrottled);
 
     private static CalendarDatePicker NewDatePicker() => new()
     {
@@ -253,9 +270,27 @@ public sealed partial class HoursView : UserControl
         var accounts = _accounts();
         IReadOnlySet<string>? filter = _hiddenAccounts.Count == 0 ? null : accounts.Select(a => a.Id).Where(id => !_hiddenAccounts.Contains(id)).ToHashSet();
         HoursReport report;
+        Dictionary<string, string> colors;
+        HashSet<string> custom;
         try
         {
             report = await _hours.BuildReportAsync(_period, filter, _project);
+            // project colours once per reload, off the UI thread (Render runs on every click)
+            (colors, custom) = await Task.Run(() =>
+            {
+                var map = _hours.ProjectColorMap(report.AllProjects.Concat(report.Projects.Select(p => p.Name)));
+                HashSet<string> set;
+                try
+                {
+                    set = new(_hours.Database.LoadProjectColors().Keys, StringComparer.OrdinalIgnoreCase);
+                }
+                catch (Exception ex)
+                {
+                    Core.Log.Error("project colours failed", ex);
+                    set = new(StringComparer.OrdinalIgnoreCase);
+                }
+                return (map, set);
+            });
         }
         catch (Exception ex)
         {
@@ -264,7 +299,27 @@ public sealed partial class HoursView : UserControl
         }
         if (version != _reloadVersion) return;
         _report = report;
+        _projectColors = colors;
+        _customColors = custom;
+        // every ~5 s while Claude Code is active: rebuild only when something shown changed
+        var key = RenderKey();
+        if (key == _renderedKey) return;
         Render();
+    }
+
+    /// <summary>Cheap fingerprint of what <see cref="Render"/> draws.</summary>
+    private string RenderKey()
+    {
+        var r = _report!;
+        return string.Join("\u001f",
+            _period.ToString(), _project ?? "",
+            string.Join(",", _hiddenAccounts.Order()), string.Join(",", _selectedColumns.Order()), string.Join(",", _expandedProjects.Order()),
+            string.Join(",", _accounts().Select(a => a.Id + "=" + a.Label)),
+            r.TotalMs.ToString(CultureInfo.InvariantCulture),
+            string.Join(",", r.Buckets.Select(b => b.TotalMs)),
+            string.Join(",", r.Projects.Select(p => $"{p.Name}={p.TotalMs}/{p.Sessions.Count}/{p.Tokens.Total}")),
+            string.Join(",", r.AllProjects),
+            string.Join(",", _projectColors.Select(kv => kv.Key + kv.Value)), string.Join(",", _customColors.Order()));
     }
 
     private static string Capitalize(string s) => s.Length == 0 ? s : char.ToUpper(s[0], PtBr) + s[1..];
@@ -288,10 +343,10 @@ public sealed partial class HoursView : UserControl
     private void Render()
     {
         if (_report is null) return;
-        _projectColors = _hours.ProjectColorMap(_report.AllProjects.Concat(_report.Projects.Select(p => p.Name)));
+        _renderedKey = RenderKey();
         var styles = AccountStyles();
         RenderTotal();
-        RenderChart(styles);
+        RenderChart();
         RenderLegend(styles);
         RenderProjectFilter();
         RenderProjects(styles);
@@ -335,7 +390,7 @@ public sealed partial class HoursView : UserControl
         return (long)(Math.Ceiling(minutes / 120) * 120 * 60000);
     }
 
-    private void RenderChart(Dictionary<string, (string Label, SolidColorBrush Brush)> styles)
+    private void RenderChart()
     {
         var r = _report!;
         _chart.Children.Clear();
@@ -418,7 +473,7 @@ public sealed partial class HoursView : UserControl
                 }
             }
             column.Children.Add(stack);
-            ToolTipService.SetToolTip(column, new ToolTip { Content = BucketTooltip(bucket, styles) });
+            ToolTipService.SetToolTip(column, LazyTip(bucket));
             column.Tapped += (_, e) =>
             {
                 e.Handled = true;
@@ -660,7 +715,7 @@ public sealed partial class HoursView : UserControl
 
             var rowHost = HoverRow(row, new Thickness(6, 6, 6, 6));
             if (expanded) rowHost.Background = Theme.CardFill;
-            ToolTipService.SetToolTip(rowHost, new ToolTip { Content = ProjectTooltip(p, styles) });
+            ToolTipService.SetToolTip(rowHost, LazyTip(p));
             var projectName = p.Name;
             rowHost.Tapped += (_, e) =>
             {
@@ -713,13 +768,14 @@ public sealed partial class HoursView : UserControl
         var label = Theme.Text("Cor do projeto", "TertiaryCaptionTextStyle");
         label.VerticalAlignment = VerticalAlignment.Center;
         head.Children.Add(label);
-        if (_hours.HasCustomProjectColor(project))
+        if (_customColors.Contains(project))
         {
             var reset = new Button { Style = Theme.Style("SubtleButtonStyle"), Content = "restaurar padrão", FontSize = 11, Padding = new Thickness(6, 2, 6, 3) };
             reset.Click += (_, _) =>
             {
                 _hours.SetProjectColor(project, null);
-                Render();
+                // the colours are read with the report
+                _ = ReloadAsync();
             };
             Grid.SetColumn(reset, 1);
             head.Children.Add(reset);
@@ -728,7 +784,7 @@ public sealed partial class HoursView : UserControl
         var choice = new Controls.ColorChoice(ProjectSwatches, () => _projectColors.TryGetValue(project, out var c) ? c : "", hex =>
         {
             _hours.SetProjectColor(project, hex);
-            DispatcherQueue.TryEnqueue(Render);
+            DispatcherQueue.TryEnqueue(() => _ = ReloadAsync());
         }, live: false, swatchSize: 14);
         box.Children.Add(choice);
         return box;
@@ -772,6 +828,28 @@ public sealed partial class HoursView : UserControl
         };
         b.PointerExited += (s, _) => ((Border)s).Background = resting ?? Theme.Transparent;
         return b;
+    }
+
+    /// <summary>
+    /// Tooltip whose content is built when it opens: a period has dozens of bars and projects and most tooltips are
+    /// never seen. The data sits in Tag and the handler uses the sender, so nothing captures the element.
+    /// </summary>
+    private ToolTip LazyTip(object data)
+    {
+        var tip = new ToolTip { Content = "…", Tag = data };
+        tip.Opened += OnLazyTipOpened;
+        return tip;
+    }
+
+    private void OnLazyTipOpened(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToolTip { Content: string } tip) return;
+        tip.Content = tip.Tag switch
+        {
+            HoursBucket b => BucketTooltip(b, AccountStyles()),
+            ProjectSummary p => ProjectTooltip(p, AccountStyles()),
+            _ => tip.Content,
+        };
     }
 
     private static UIElement ProjectTooltip(ProjectSummary p, Dictionary<string, (string Label, SolidColorBrush Brush)> styles)
