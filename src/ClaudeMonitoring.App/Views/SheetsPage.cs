@@ -164,9 +164,17 @@ public sealed partial class SheetsPage : UserControl
             _app.Settings.Sheets.TabPattern = p.Pattern;
             Changed();
         };
-        _sheets.StatusChanged += () => DispatcherQueue.TryEnqueue(RefreshStatus);
+        // subscribed only while shown, so a closed settings window is not kept alive by the app
+        Loaded += (_, _) =>
+        {
+            _sheets.StatusChanged += OnStatusChanged;
+            RefreshStatus();
+        };
+        Unloaded += (_, _) => _sheets.StatusChanged -= OnStatusChanged;
         RefreshStatus();
     }
+
+    private void OnStatusChanged() => DispatcherQueue?.TryEnqueue(RefreshStatus);
 
     private static Grid Row(string label, UIElement content)
     {

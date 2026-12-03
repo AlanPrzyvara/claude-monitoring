@@ -59,9 +59,20 @@ public sealed partial class AboutPage : UserControl
         AddDiagnostics(root); // AboutPage.Diagnostics.cs
 
         Content = root;
-        if (app.Updates is { } u) u.Changed += () => DispatcherQueue.TryEnqueue(Refresh);
+        // subscribed only while shown, so a closed settings window is not kept alive by the app
+        Loaded += (_, _) =>
+        {
+            if (_app.Updates is { } u) u.Changed += OnUpdatesChanged;
+            Refresh();
+        };
+        Unloaded += (_, _) =>
+        {
+            if (_app.Updates is { } u) u.Changed -= OnUpdatesChanged;
+        };
         Refresh();
     }
+
+    private void OnUpdatesChanged() => DispatcherQueue?.TryEnqueue(Refresh);
 
     private void Refresh()
     {

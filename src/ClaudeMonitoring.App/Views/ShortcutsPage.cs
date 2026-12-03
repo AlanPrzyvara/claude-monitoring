@@ -29,9 +29,17 @@ public sealed partial class ShortcutsPage : UserControl
         root.Children.Add(AccountsWindow.Note("Atalhos globais funcionam com qualquer app em primeiro plano. Clique na combinação e pressione as novas teclas."));
         foreach (var s in _app.Settings.Shortcuts) root.Children.Add(Card(s.Id));
         Content = root;
-        _app.ShortcutStatusChanged += () => DispatcherQueue.TryEnqueue(RefreshAll);
+        // subscribed only while shown, so a closed settings window is not kept alive by the app
+        Loaded += (_, _) =>
+        {
+            _app.ShortcutStatusChanged += OnShortcutStatusChanged;
+            RefreshAll();
+        };
+        Unloaded += (_, _) => _app.ShortcutStatusChanged -= OnShortcutStatusChanged;
         RefreshAll();
     }
+
+    private void OnShortcutStatusChanged() => DispatcherQueue?.TryEnqueue(RefreshAll);
 
     private ShortcutBinding Binding(string id) => _app.Settings.Shortcuts.First(s => s.Id == id);
 
