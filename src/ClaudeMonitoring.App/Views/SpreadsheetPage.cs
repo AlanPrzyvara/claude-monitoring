@@ -70,8 +70,8 @@ public sealed partial class SpreadsheetPage : UserControl
     private List<string> _projectNames = [];
     private bool _settingFilters;
 
-    /// <summary>Saves the cell being edited (before a rebuild / Ctrl+N); null when no cell is in edit mode.</summary>
-    private Action? _finishEdit;
+    /// <summary>Text box of the cell being edited (saved before a rebuild / Ctrl+N); null when no cell is in edit mode.</summary>
+    private TextBox? _editing;
 
     // ---- Claude Code time of the day shown in "Dia" ----
     private readonly TextBlock _hoursLine = new() { HorizontalAlignment = HorizontalAlignment.Right, Visibility = Visibility.Collapsed };
@@ -250,21 +250,46 @@ public sealed partial class SpreadsheetPage : UserControl
         root.Children.Add(footer);
 
         Content = root;
-        _store.Changed += source =>
+        // the store and the sync live as long as the app: subscribed only while shown, so a closed dashboard is not
+        // kept alive by them; Loaded reads everything again (changes made while hidden were not heard)
+        Loaded += (_, _) =>
         {
-            if (ReferenceEquals(source, this)) return;
-            DispatcherQueue.TryEnqueue(() => Reload(force: false));
+            _store.Changed += OnStoreChanged;
+            if (App.Current?.Sheets is { } sheets) sheets.StatusChanged += OnSyncStatusChanged;
+            Reload();
+            PaintSync();
         };
-        Loaded += (_, _) => Reload();
+        Unloaded += (_, _) =>
+        {
+            _store.Changed -= OnStoreChanged;
+            if (App.Current?.Sheets is { } sheets) sheets.StatusChanged -= OnSyncStatusChanged;
+        };
         _sync.Style = Theme.Style("SubtleButtonStyle");
         _sync.Click += async (_, _) =>
         {
             if (App.Current?.Sheets is { IsConfigured: true } s) await s.SyncAsync(manual: true);
             else App.Current?.OpenSettingsWindow("sheets");
         };
-        if (App.Current?.Sheets is { } sheets) sheets.StatusChanged += () => DispatcherQueue.TryEnqueue(PaintSync);
         PaintSync();
     }
+
+    private volatile bool _reloadPending;
+
+    /// <summary>Another source changed notes (quick note, checklist, sync): one reload per burst (our own saves are ignored).</summary>
+    private void OnStoreChanged(object? source)
+    {
+        if (ReferenceEquals(source, this) || _reloadPending) return;
+        _reloadPending = true;
+        var queued = DispatcherQueue?.TryEnqueue(() =>
+        {
+            _reloadPending = false;
+            // hidden: Loaded reloads
+            if (IsLoaded) Reload(force: false);
+        });
+        if (queued != true) _reloadPending = false;
+    }
+
+    private void OnSyncStatusChanged() => DispatcherQueue?.TryEnqueue(PaintSync);
 
     private static Grid RowGrid()
     {
@@ -309,7 +334,7 @@ public sealed partial class SpreadsheetPage : UserControl
         // a sync that changed nothing in this period (or only other months) must not rebuild the table
         var key = $"{_monthMode}|{from:yyyyMMdd}|" + string.Join("\u001f", rows.Select(RowKey));
         if (!force && key == _shownKey) return;
-        if (!force && _finishEdit is not null)
+        if (!force && _editing is not null)
         {
             // another source changed this period while a cell is being edited: save it, then read again
             FinishEdit();
@@ -399,9 +424,9 @@ public sealed partial class SpreadsheetPage : UserControl
 
     private void FinishEdit()
     {
-        var finish = _finishEdit;
-        _finishEdit = null;
-        finish?.Invoke();
+        var box = _editing;
+        _editing = null;
+        if (box is not null) Finish(box, true, 0);
     }
 
     /// <summary>"Dia": asks the hours service for the Claude Code time of the day shown (all projects).</summary>
@@ -442,7 +467,8 @@ public sealed partial class SpreadsheetPage : UserControl
 
     /// <summary>
     /// The discarded rows are native XAML elements held by small managed wrappers: the .NET heap barely grows, so
-    /// the GC may not run for a long time and the native memory piles up. Collect once, a moment after rebuilds.
+    /// the GC may not run for a long time and the native memory piles up. Collect once, a moment after rebuilds, as a
+    /// background GC so the UI thread is not stopped (the wrappers' finalizers then release the native elements).
     /// </summary>
     private void ScheduleCollect()
     {
@@ -451,12 +477,7 @@ public sealed partial class SpreadsheetPage : UserControl
             _collectTimer = DispatcherQueue.CreateTimer();
             _collectTimer.Interval = TimeSpan.FromSeconds(2);
             _collectTimer.IsRepeating = false;
-            _collectTimer.Tick += (_, _) =>
-            {
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-                GC.Collect();
-            };
+            _collectTimer.Tick += (_, _) => GC.Collect(2, GCCollectionMode.Forced, blocking: false);
         }
         _collectTimer.Stop();
         _collectTimer.Start();
@@ -597,28 +618,9 @@ public sealed partial class SpreadsheetPage : UserControl
         // plain tap targets instead of Buttons (like the cells, so a rebuilt month does not pile up controls)
         var type = TapTarget(5, g, new CornerRadius(11));
         type.HorizontalAlignment = HorizontalAlignment.Left;
-        void PaintType()
-        {
-            var (bg, fg, glyph) = line.Extra switch
-            {
-                ExtraType.Extra => (Theme.AccentSoft, Theme.Get<Brush>("AccentTextBrush"), "\uE823"),
-                ExtraType.ExtraNoturno => (Theme.Get<Brush>("NightSoftBrush"), Theme.Get<Brush>("NightBrush"), "\uE708"),
-                _ => (Theme.Get<Brush>("ControlFillBrush"), Theme.TextSecondary, (string?)null),
-            };
-            var chip = Theme.Chip(NoteSheet.ExtraLabel(line.Extra), bg, fg, glyph);
-            chip.Padding = new Thickness(9, 3, 10, 4);
-            type.Child = chip;
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(type, "Tipo: " + NoteSheet.ExtraLabel(line.Extra));
-        }
-        PaintType();
-        type.Tapped += (_, e) =>
-        {
-            e.Handled = true;
-            line.Extra = NoteSheet.Next(line.Extra);
-            PaintType();
-            Commit(line);
-            UpdateTotals();
-        };
+        type.Tag = line;
+        PaintType(type, line);
+        type.Tapped += OnTypeTapped;
 
         // duplicate: a copy on the same day, right after this row, with its text in edit mode
         var duplicate = TapTarget(6, g, new CornerRadius(5));
@@ -646,12 +648,50 @@ public sealed partial class SpreadsheetPage : UserControl
             Reload();
         };
 
-        // handlers use the sender instead of capturing the row, so nothing points back at a discarded row
+        // handlers use the sender (and the Tag) instead of capturing an element: C# shares one closure per scope, so a
+        // lambda capturing any element here would make every handler of the row point back at it
         var resting = index % 2 == 1 ? Theme.Get<Brush>("SubtleFillPressedBrush") : Theme.Transparent;
         var host = new Border { Child = g, Padding = new Thickness(8, 2, 8, 2), CornerRadius = new CornerRadius(6), Background = resting };
         host.PointerEntered += (s, _) => ((Border)s).Background = Theme.SubtleHover;
         host.PointerExited += (s, _) => ((Border)s).Background = resting;
         return host;
+    }
+
+    private static void PaintType(Border type, NoteLine line)
+    {
+        var (bg, fg, glyph) = line.Extra switch
+        {
+            ExtraType.Extra => (Theme.AccentSoft, Theme.Get<Brush>("AccentTextBrush"), "\uE823"),
+            ExtraType.ExtraNoturno => (Theme.Get<Brush>("NightSoftBrush"), Theme.Get<Brush>("NightBrush"), "\uE708"),
+            _ => (Theme.Get<Brush>("ControlFillBrush"), Theme.TextSecondary, (string?)null),
+        };
+        var chip = Theme.Chip(NoteSheet.ExtraLabel(line.Extra), bg, fg, glyph);
+        chip.Padding = new Thickness(9, 3, 10, 4);
+        type.Child = chip;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(type, "Tipo: " + NoteSheet.ExtraLabel(line.Extra));
+    }
+
+    private void OnTypeTapped(object sender, TappedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Border { Tag: NoteLine line } type) return;
+        line.Extra = NoteSheet.Next(line.Extra);
+        PaintType(type, line);
+        Commit(line);
+        UpdateTotals();
+    }
+
+    /// <summary>What a cell needs, kept in its Tag so no handler has to capture the cell (or its text box).</summary>
+    private sealed class CellState
+    {
+        public required NoteLine Line { get; init; }
+        /// <summary>Editor index within the row: 0 = date, 1 = note text, 2 = duration.</summary>
+        public required int Position { get; init; }
+        public required Func<string, string> Commit { get; init; }
+        public required string Current { get; set; }
+        public string? Placeholder { get; init; }
+        public bool Wrap { get; init; }
+        public bool AlignRight { get; init; }
     }
 
     /// <summary>
@@ -663,121 +703,137 @@ public sealed partial class SpreadsheetPage : UserControl
     /// </summary>
     private void Cell(NoteLine line, string value, int column, Grid g, string? placeholder, Func<string, string> commit, bool wrap = false, bool alignRight = false)
     {
-        var shown = new TextBlock
+        var state = new CellState
         {
-            Text = value.Length > 0 ? value : placeholder ?? "",
-            FontSize = 13,
-            FontFamily = Theme.TextFont,
-            Foreground = value.Length > 0 ? Theme.TextPrimary : Theme.TextTertiary,
-            TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            TextAlignment = alignRight ? TextAlignment.Right : TextAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
+            Line = line,
+            Position = g.Children.Count(c => c is Border { Tag: CellState }),
+            Commit = commit,
+            Current = value,
+            Placeholder = placeholder,
+            Wrap = wrap,
+            AlignRight = alignRight,
         };
         var cell = new Border
         {
-            Child = shown,
+            Child = ShownText(state),
             Padding = new Thickness(10, 7, 10, 7),
             CornerRadius = new CornerRadius(5),
             Background = Theme.Transparent,
             MinHeight = 32,
+            Tag = state,
         };
-        var current = value;
-        var editors = g.Tag as List<Action> ?? [];
-        g.Tag = editors;
-        var position = editors.Count;
-
-        void BeginEdit()
-        {
-            var box = new TextBox
-            {
-                Text = current,
-                PlaceholderText = placeholder ?? "",
-                FontSize = 13,
-                FontFamily = Theme.TextFont,
-                BorderThickness = new Thickness(0),
-                Padding = new Thickness(9, 6, 9, 6),
-                MinHeight = 0,
-                VerticalAlignment = VerticalAlignment.Center,
-                IsSpellCheckEnabled = false,
-                TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
-                TextAlignment = alignRight ? TextAlignment.Right : TextAlignment.Left,
-            };
-            var done = false;
-            Action? active = null;
-            // the box's handlers pass their sender's text: none of them captures the box itself
-            void Finish(string text, bool save, int move, int rowMove = 0)
-            {
-                if (done) return;
-                done = true;
-                if (ReferenceEquals(_finishEdit, active)) _finishEdit = null;
-                if (save) current = commit(text);
-                shown.Text = current.Length > 0 ? current : placeholder ?? "";
-                shown.Foreground = current.Length > 0 ? Theme.TextPrimary : Theme.TextTertiary;
-                cell.Child = shown;
-                var next = position + move;
-                if (move != 0 && next >= 0 && next < editors.Count) DispatcherQueue.TryEnqueue(() => editors[next]());
-                if (rowMove != 0)
-                {
-                    var id = line.Id;
-                    DispatcherQueue.TryEnqueue(() => EditAdjacent(id, position, rowMove));
-                }
-            }
-            box.LostFocus += (s, _) => Finish(((TextBox)s).Text, true, 0);
-            box.KeyDown += (s, e) =>
-            {
-                var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
-                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-                var text = ((TextBox)s).Text;
-                switch (e.Key)
-                {
-                    case VirtualKey.Enter:
-                        e.Handled = true;
-                        Finish(text, true, 0);
-                        break;
-                    case VirtualKey.Escape:
-                        e.Handled = true;
-                        Finish(text, false, 0);
-                        break;
-                    case VirtualKey.Tab:
-                        e.Handled = true;
-                        Finish(text, true, shift ? -1 : 1);
-                        break;
-                }
-            };
-            // Ctrl+↑ / Ctrl+↓ before the text box uses the arrows to move the caret
-            box.PreviewKeyDown += (s, e) =>
-            {
-                if (e.Key is not (VirtualKey.Up or VirtualKey.Down)) return;
-                var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
-                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
-                if (!ctrl) return;
-                e.Handled = true;
-                Finish(((TextBox)s).Text, true, 0, e.Key == VirtualKey.Up ? -1 : 1);
-            };
-            cell.Child = box;
-            box.Loaded += (s, _) =>
-            {
-                var b = (TextBox)s;
-                b.Focus(FocusState.Programmatic);
-                b.SelectAll();
-            };
-            // a rebuild (filter, Ctrl+N, reload) saves this cell first
-            FinishEdit();
-            active = () => Finish(box.Text, true, 0);
-            _finishEdit = active;
-        }
-
-        editors.Add(BeginEdit);
         cell.PointerEntered += (s, _) => { if (((Border)s).Child is TextBlock) ((Border)s).Background = Theme.SubtlePressed; };
         cell.PointerExited += (s, _) => ((Border)s).Background = Theme.Transparent;
-        cell.Tapped += (s, e) =>
-        {
-            e.Handled = true;
-            if (((Border)s).Child is TextBlock) BeginEdit();
-        };
+        cell.Tapped += OnCellTapped;
         Grid.SetColumn(cell, column);
         g.Children.Add(cell);
+    }
+
+    private static TextBlock ShownText(CellState s) => new()
+    {
+        Text = s.Current.Length > 0 ? s.Current : s.Placeholder ?? "",
+        FontSize = 13,
+        FontFamily = Theme.TextFont,
+        Foreground = s.Current.Length > 0 ? Theme.TextPrimary : Theme.TextTertiary,
+        TextWrapping = s.Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+        TextTrimming = TextTrimming.CharacterEllipsis,
+        TextAlignment = s.AlignRight ? TextAlignment.Right : TextAlignment.Left,
+        VerticalAlignment = VerticalAlignment.Center,
+    };
+
+    /// <summary>The cell of a row (<see cref="Row"/>'s grid) with this editor index.</summary>
+    private static Border? FindCell(Grid row, int position) =>
+        row.Children.OfType<Border>().FirstOrDefault(b => b.Tag is CellState s && s.Position == position);
+
+    private void OnCellTapped(object sender, TappedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is Border { Child: TextBlock } cell) BeginEdit(cell);
+    }
+
+    private void BeginEdit(Border cell)
+    {
+        if (cell.Tag is not CellState state) return;
+        var box = new TextBox
+        {
+            Text = state.Current,
+            PlaceholderText = state.Placeholder ?? "",
+            FontSize = 13,
+            FontFamily = Theme.TextFont,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(9, 6, 9, 6),
+            MinHeight = 0,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsSpellCheckEnabled = false,
+            TextWrapping = state.Wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
+            TextAlignment = state.AlignRight ? TextAlignment.Right : TextAlignment.Left,
+        };
+        box.LostFocus += OnEditorLostFocus;
+        box.KeyDown += OnEditorKeyDown;
+        // Ctrl+↑ / Ctrl+↓ before the text box uses the arrows to move the caret
+        box.PreviewKeyDown += OnEditorPreviewKeyDown;
+        box.Loaded += (s, _) =>
+        {
+            var b = (TextBox)s;
+            b.Focus(FocusState.Programmatic);
+            b.SelectAll();
+        };
+        cell.Child = box;
+        // a rebuild (filter, Ctrl+N, reload) saves this cell first
+        FinishEdit();
+        _editing = box;
+    }
+
+    private void OnEditorLostFocus(object sender, RoutedEventArgs e) => Finish((TextBox)sender, true, 0);
+
+    private void OnEditorKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        var shift = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var box = (TextBox)sender;
+        switch (e.Key)
+        {
+            case VirtualKey.Enter:
+                e.Handled = true;
+                Finish(box, true, 0);
+                break;
+            case VirtualKey.Escape:
+                e.Handled = true;
+                Finish(box, false, 0);
+                break;
+            case VirtualKey.Tab:
+                e.Handled = true;
+                Finish(box, true, shift ? -1 : 1);
+                break;
+        }
+    }
+
+    private void OnEditorPreviewKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key is not (VirtualKey.Up or VirtualKey.Down)) return;
+        var ctrl = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+            .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (!ctrl) return;
+        e.Handled = true;
+        Finish((TextBox)sender, true, 0, e.Key == VirtualKey.Up ? -1 : 1);
+    }
+
+    /// <summary>Closes the editor <paramref name="box"/> (once): saves it if asked, shows the text again and moves on.</summary>
+    private void Finish(TextBox box, bool save, int move, int rowMove = 0)
+    {
+        // Tag marks a finished editor (its LostFocus comes after the swap below)
+        if (box.Tag is true || box.Parent is not Border { Tag: CellState state } cell) return;
+        box.Tag = true;
+        if (ReferenceEquals(_editing, box)) _editing = null;
+        if (save) state.Current = state.Commit(box.Text);
+        cell.Child = ShownText(state);
+        var position = state.Position;
+        if (move != 0 && cell.Parent is Grid row && FindCell(row, position + move) is { } next) DispatcherQueue.TryEnqueue(() => BeginEdit(next));
+        if (rowMove != 0)
+        {
+            var id = state.Line.Id;
+            DispatcherQueue.TryEnqueue(() => EditAdjacent(id, position, rowMove));
+        }
     }
 
     private static Border TapTarget(int column, Grid g, CornerRadius radius)
@@ -896,7 +952,7 @@ public sealed partial class SpreadsheetPage : UserControl
             if (_rows.GetOrCreateElement(index) is not FrameworkElement element) return;
             element.StartBringIntoView();
             // editors of a row: 0 = date, 1 = note text, 2 = duration
-            if (element is Border { Child: Grid { Tag: List<Action> editors } } && editor < editors.Count) editors[editor]();
+            if (element is Border { Child: Grid row } && FindCell(row, editor) is { } cell) BeginEdit(cell);
         });
     }
 

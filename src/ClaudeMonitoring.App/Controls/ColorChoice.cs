@@ -14,6 +14,10 @@ public sealed partial class ColorChoice : UserControl
     private readonly Func<string> _current;
     private readonly Action<string> _pick;
     private readonly bool _live;
+    // the custom picker's parts are fields so its handlers (named methods) capture nothing but this control
+    private ColorPicker? _picker;
+    private Flyout? _flyout;
+    private bool _suppress;
 
     /// <param name="presets">(hex, name) pairs.</param>
     /// <param name="current">current colour "#RRGGBB".</param>
@@ -71,7 +75,7 @@ public sealed partial class ColorChoice : UserControl
 
     private Button CustomButton(double swatchSize)
     {
-        var picker = new ColorPicker
+        var picker = _picker = new ColorPicker
         {
             IsAlphaEnabled = false,
             IsMoreButtonVisible = false,
@@ -85,26 +89,10 @@ public sealed partial class ColorChoice : UserControl
         var body = new StackPanel { Spacing = 10 };
         body.Children.Add(picker);
         if (!_live) body.Children.Add(apply);
-        var flyout = new Flyout { Content = body, Placement = FlyoutPlacementMode.Bottom, ShouldConstrainToRootBounds = false };
-        var suppress = false;
-        flyout.Opening += (_, _) =>
-        {
-            suppress = true;
-            picker.Color = AppearanceService.Parse(_current(), Color.FromArgb(255, 128, 128, 128));
-            suppress = false;
-        };
-        picker.ColorChanged += (_, e) =>
-        {
-            if (suppress || !_live) return;
-            _pick(AppearanceService.ToHex(e.NewColor));
-            Refresh();
-        };
-        apply.Click += (_, _) =>
-        {
-            _pick(AppearanceService.ToHex(picker.Color));
-            Refresh();
-            flyout.Hide();
-        };
+        var flyout = _flyout = new Flyout { Content = body, Placement = FlyoutPlacementMode.Bottom, ShouldConstrainToRootBounds = false };
+        flyout.Opening += OnFlyoutOpening;
+        picker.ColorChanged += OnPickerColorChanged;
+        apply.Click += OnApplyClick;
 
         var content = new Grid { Width = swatchSize, Height = swatchSize };
         content.Children.Add(new Border
@@ -135,6 +123,29 @@ public sealed partial class ColorChoice : UserControl
         ToolTipService.SetToolTip(button, "Personalizar cor…");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Personalizar cor");
         return button;
+    }
+
+    private void OnFlyoutOpening(object? sender, object e)
+    {
+        if (_picker is null) return;
+        _suppress = true;
+        _picker.Color = AppearanceService.Parse(_current(), Color.FromArgb(255, 128, 128, 128));
+        _suppress = false;
+    }
+
+    private void OnPickerColorChanged(ColorPicker sender, ColorChangedEventArgs e)
+    {
+        if (_suppress || !_live) return;
+        _pick(AppearanceService.ToHex(e.NewColor));
+        Refresh();
+    }
+
+    private void OnApplyClick(object sender, RoutedEventArgs e)
+    {
+        if (_picker is null) return;
+        _pick(AppearanceService.ToHex(_picker.Color));
+        Refresh();
+        _flyout?.Hide();
     }
 
     /// <summary>Updates the selection ring to the current colour.</summary>
