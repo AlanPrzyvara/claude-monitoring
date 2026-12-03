@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 using ClaudeMonitoring.Core.Accounts;
 using ClaudeMonitoring.Core.Storage;
@@ -20,7 +21,9 @@ public sealed class HoursService : IAsyncDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _scanGate = new(1, 1);
     private readonly SemaphoreSlim _ingestGate = new(1, 1);
-    private readonly HashSet<(string Account, string Session)> _runningSessions = [];
+    // running sessions -> when their hook intervals were last rebuilt
+    private readonly Dictionary<(string Account, string Session), long> _runningSessions = [];
+    private const long IdleRebuildMs = 60_000;
     private Task? _scanLoop;
     private Task? _ingestLoop;
     private bool _firstScanDone;
@@ -238,46 +241,54 @@ public sealed class HoursService : IAsyncDisposable
     }
 
     /// <summary>Reads complete lines from <paramref name="offset"/>; returns the offset after the last complete line.</summary>
-    internal static long ReadLines(string path, long offset, Action<ReadOnlySpan<byte>> onLine)
+    /// <remarks>A line is only valid during the callback: the buffer is reused.</remarks>
+    internal static long ReadLines(string path, long offset, Action<ReadOnlyMemory<byte>> onLine)
     {
         using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096, FileOptions.SequentialScan);
         fs.Seek(offset, SeekOrigin.Begin);
-        var buffer = new byte[ReadChunkSize];
-        var carry = new MemoryStream();
-        var consumed = offset;
-        int read;
-        while ((read = fs.Read(buffer, 0, buffer.Length)) > 0)
+        var buffer = ArrayPool<byte>.Shared.Rent(ReadChunkSize);
+        try
         {
-            var span = buffer.AsSpan(0, read);
-            while (true)
+            var carry = new MemoryStream();
+            var consumed = offset;
+            int read;
+            while ((read = fs.Read(buffer, 0, ReadChunkSize)) > 0)
             {
-                var nl = span.IndexOf((byte)'\n');
-                if (nl < 0)
+                var chunk = buffer.AsMemory(0, read);
+                while (true)
                 {
-                    carry.Write(span);
-                    break;
+                    var nl = chunk.Span.IndexOf((byte)'\n');
+                    if (nl < 0)
+                    {
+                        carry.Write(chunk.Span);
+                        break;
+                    }
+                    var piece = chunk[..nl];
+                    if (carry.Length > 0)
+                    {
+                        carry.Write(piece.Span);
+                        var full = carry.GetBuffer().AsMemory(0, (int)carry.Length);
+                        consumed += full.Length + 1;
+                        onLine(TrimCr(full));
+                        carry.SetLength(0);
+                    }
+                    else
+                    {
+                        consumed += piece.Length + 1;
+                        onLine(TrimCr(piece));
+                    }
+                    chunk = chunk[(nl + 1)..];
                 }
-                var piece = span[..nl];
-                if (carry.Length > 0)
-                {
-                    carry.Write(piece);
-                    var full = carry.GetBuffer().AsSpan(0, (int)carry.Length);
-                    consumed += full.Length + 1;
-                    onLine(TrimCr(full));
-                    carry.SetLength(0);
-                }
-                else
-                {
-                    consumed += piece.Length + 1;
-                    onLine(TrimCr(piece));
-                }
-                span = span[(nl + 1)..];
             }
+            return consumed;
         }
-        return consumed;
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
     }
 
-    private static ReadOnlySpan<byte> TrimCr(ReadOnlySpan<byte> s) => s.Length > 0 && s[^1] == (byte)'\r' ? s[..^1] : s;
+    private static ReadOnlyMemory<byte> TrimCr(ReadOnlyMemory<byte> s) => s.Length > 0 && s.Span[^1] == (byte)'\r' ? s[..^1] : s;
 
     private void SetImporting(bool value)
     {
@@ -311,15 +322,16 @@ public sealed class HoursService : IAsyncDisposable
         if (changed) DataChanged?.Invoke();
     }
 
-    private bool IngestAccount(AccountConfig account, long now)
+    internal bool IngestAccount(AccountConfig account, long now)
     {
         var path = AppPaths.EventsFileFor(account.Label);
         var affected = new HashSet<string>(StringComparer.Ordinal);
         lock (_runningSessions)
         {
-            foreach (var (a, s) in _runningSessions)
+            foreach (var ((a, s), rebuiltAt) in _runningSessions)
             {
-                if (a == account.Id) affected.Add(s);
+                // without new events only the running interval's end moves: once a minute is enough
+                if (a == account.Id && now - rebuiltAt >= IdleRebuildMs) affected.Add(s);
             }
         }
 
@@ -348,19 +360,19 @@ public sealed class HoursService : IAsyncDisposable
             _db.ReplaceHookIntervals(account.Id, session, result.Intervals);
             lock (_runningSessions)
             {
-                if (result.IsRunning) _runningSessions.Add((account.Id, session));
+                if (result.IsRunning) _runningSessions[(account.Id, session)] = now;
                 else _runningSessions.Remove((account.Id, session));
             }
         }
         return affected.Count > 0;
     }
 
-    internal static HookEvent? ParseEventLine(ReadOnlySpan<byte> line)
+    internal static HookEvent? ParseEventLine(ReadOnlyMemory<byte> line)
     {
         if (line.IsEmpty) return null;
         try
         {
-            using var doc = JsonDocument.Parse(line.ToArray());
+            using var doc = JsonDocument.Parse(line); // no copy: the document is disposed before the buffer is reused
             var el = doc.RootElement;
             if (el.ValueKind != JsonValueKind.Object) return null;
             string? S(string n) => el.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

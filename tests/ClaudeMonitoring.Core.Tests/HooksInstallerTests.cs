@@ -57,10 +57,10 @@ public class HooksInstallerTests
     [Fact]
     public void ParsesHookEventLines()
     {
-        var e = HoursService.ParseEventLine("""{"ts":1700000000000,"event":"Stop","session_id":"s","cwd":"C:\\x","tool_name":null}"""u8);
+        var e = HoursService.ParseEventLine("""{"ts":1700000000000,"event":"Stop","session_id":"s","cwd":"C:\\x","tool_name":null}"""u8.ToArray());
         Assert.NotNull(e);
         Assert.Equal(("Stop", "s", @"C:\x"), (e!.Event, e.SessionId, e.Cwd));
-        Assert.Null(HoursService.ParseEventLine("""{"event":"Stop"}"""u8));
-        Assert.Null(HoursService.ParseEventLine("garbage"u8));
+        Assert.Null(HoursService.ParseEventLine("""{"event":"Stop"}"""u8.ToArray()));
+        Assert.Null(HoursService.ParseEventLine("garbage"u8.ToArray()));
     }
 }

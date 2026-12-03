@@ -28,7 +28,8 @@ public sealed partial class Database
         return list;
     });
 
-    public void SaveSheetSync(SheetSyncState s) => Locked(c =>
+    // one transaction: a crash between the unlink and the upsert would leave the row unlinked
+    public void SaveSheetSync(SheetSyncState s) => Batch(() => Locked(c =>
     {
         using var del = Cmd(c, "DELETE FROM sheet_sync WHERE remote_id=$r AND entry_id<>$e", null, ("$r", s.RemoteId), ("$e", s.EntryId));
         del.ExecuteNonQuery();
@@ -38,7 +39,7 @@ public sealed partial class Database
                 last_synced_at=excluded.last_synced_at,tab=excluded.tab
             """, null, ("$e", s.EntryId), ("$r", s.RemoteId), ("$h", s.LastHash), ("$t", s.LastSyncedAt), ("$tab", s.Tab));
         cmd.ExecuteNonQuery();
-    });
+    }));
 
     public void DeleteSheetSync(long entryId) => Locked(c =>
     {

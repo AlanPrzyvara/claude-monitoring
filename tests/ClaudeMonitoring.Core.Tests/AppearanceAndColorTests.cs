@@ -78,7 +78,8 @@ public class ProjectColorTests
             {
                 conn.Open();
                 using var cmd = conn.CreateCommand();
-                cmd.CommandText = "CREATE TABLE projects(cwd TEXT PRIMARY KEY, project TEXT NOT NULL); INSERT INTO projects VALUES('c','site'); PRAGMA user_version = 1;";
+                // usage_samples/intervals: every real v1 database has them (later migrations index them)
+                cmd.CommandText = "CREATE TABLE usage_samples(ts INTEGER); CREATE TABLE intervals(start INTEGER, \"end\" INTEGER); CREATE TABLE projects(cwd TEXT PRIMARY KEY, project TEXT NOT NULL); INSERT INTO projects VALUES('c','site'); PRAGMA user_version = 1;";
                 cmd.ExecuteNonQuery();
             }
             using var db = new Database(path);

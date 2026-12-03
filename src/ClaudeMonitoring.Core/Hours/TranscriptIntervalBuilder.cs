@@ -54,13 +54,13 @@ public sealed class TranscriptIntervalBuilder
     public string SessionId => State.LastSessionId ?? _fallbackSessionId;
 
     /// <summary>Processes one JSONL line. Malformed lines are ignored.</summary>
-    public void ProcessLine(ReadOnlySpan<byte> utf8Line)
+    public void ProcessLine(ReadOnlyMemory<byte> utf8Line)
     {
         if (utf8Line.IsEmpty) return;
         JsonDocument doc;
         try
         {
-            doc = JsonDocument.Parse(utf8Line.ToArray());
+            doc = JsonDocument.Parse(utf8Line); // no copy: the document is disposed before the line's buffer is reused
         }
         catch (JsonException)
         {

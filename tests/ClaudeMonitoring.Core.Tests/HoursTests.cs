@@ -169,12 +169,12 @@ public class TranscriptIntervalTests
         {
             File.WriteAllText(path, "{\"a\":1}\r\n{\"b\":2}\n{\"partial\":");
             var lines = new List<string>();
-            var offset = HoursService.ReadLines(path, 0, l => lines.Add(Encoding.UTF8.GetString(l)));
+            var offset = HoursService.ReadLines(path, 0, l => lines.Add(Encoding.UTF8.GetString(l.Span)));
             Assert.Equal(["{\"a\":1}", "{\"b\":2}"], lines);
             Assert.Equal(Encoding.UTF8.GetByteCount("{\"a\":1}\r\n{\"b\":2}\n"), offset);
             File.AppendAllText(path, "3}\n");
             lines.Clear();
-            HoursService.ReadLines(path, offset, l => lines.Add(Encoding.UTF8.GetString(l)));
+            HoursService.ReadLines(path, offset, l => lines.Add(Encoding.UTF8.GetString(l.Span)));
             Assert.Equal(["{\"partial\":3}"], lines);
         }
         finally
@@ -403,5 +403,155 @@ public class DatabaseTests
         Assert.Equal(200, db.GetSessions(["s1"])["s1"].FirstHookTs);
         Assert.Equal(42, db.GetIngest("acc").EventsOffset);
         Assert.Equal(2, db.GetSessionEvents("acc", "s1").Count);
+    }
+}
+
+public sealed class DatabaseFileTests : IDisposable
+{
+    private readonly string _path = Path.Combine(Path.GetTempPath(), "cm-db-tests", Guid.NewGuid().ToString("N") + ".sqlite");
+
+    public void Dispose()
+    {
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        try
+        {
+            Directory.Delete(Path.GetDirectoryName(_path)!, recursive: true);
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    // second connection to look at what the Database wrote (rowids, schema)
+    private List<T> Query<T>(string sql, Func<Microsoft.Data.Sqlite.SqliteDataReader, T> read)
+    {
+        using var c = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={_path};Pooling=False");
+        c.Open();
+        using var cmd = c.CreateCommand();
+        cmd.CommandText = sql;
+        using var r = cmd.ExecuteReader();
+        var list = new List<T>();
+        while (r.Read()) list.Add(read(r));
+        return list;
+    }
+
+    [Fact]
+    public void MergeLeavesEarlierIntervalsOfALongSessionUntouched()
+    {
+        using var db = new Database(_path);
+        var file = new TranscriptFileRow(@"C:\t.jsonl", "acc", 10, 1, 10, null);
+        var old = Enumerable.Range(0, 50).Select(i => new SessionInterval("s1", "c", i * 20, i * 20 + 10)).ToList();
+        db.SaveTranscriptChunk(file, "acc", old, [], "s1", null);
+        var before = Query("SELECT rowid,start,\"end\" FROM intervals", r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2)));
+
+        // touches the end of (960,970), overlaps (980,990), plus one new range and a null-cwd token row
+        List<SessionInterval> added = [new("s1", "c", 970, 975), new("s1", "c", 985, 1005), new("s1", "c", 1500, 1600)];
+        db.SaveTranscriptChunk(file, "acc", added, [new TokenUsageRecord("m1", "s1", null, 5, "x", 1, 2, 3, 4)], "s1", null);
+
+        var expected = IntervalMath.Union(old.Concat(added).Select(i => i.Range)); // what re-merging everything gives
+        Assert.Equal(expected, db.QueryIntervals(0, 10_000).OrderBy(r => r.Start).Select(r => new TimeRange(r.Start, r.End)));
+        var after = Query("SELECT rowid,start,\"end\" FROM intervals", r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2)));
+        var untouched = before.Where(b => b.Item3 < 970).ToList();
+        Assert.Equal(48, untouched.Count);
+        Assert.All(untouched, b => Assert.Contains(b, after)); // same rowid: never deleted and reinserted
+        Assert.Equal(new TokenTotals(1, 2, 3, 4), db.TokenTotalsBySession(0, 10)["s1"]);
+    }
+
+    [Fact]
+    public void MigratesToV5WithTheNewIndexes()
+    {
+        using (new Database(_path))
+        {
+        }
+        Assert.Equal([5L], Query("PRAGMA user_version", r => r.GetInt64(0)));
+        var indexes = Query("SELECT name FROM sqlite_master WHERE type='index'", r => r.GetString(0));
+        Assert.Contains("ix_usage_samples_ts", indexes);
+        Assert.Contains("ix_intervals_end", indexes);
+    }
+}
+
+public class DatabaseBatchTests
+{
+    [Fact]
+    public void BatchCommitsTogetherAndRollsBackOnError()
+    {
+        using var db = new Database(":memory:");
+        db.Batch(() =>
+        {
+            db.SetValue("a", "1");
+            db.Batch(() => db.SetValue("b", "2")); // nested: joins the outer transaction
+        });
+        Assert.Equal(("1", "2"), (db.GetValue("a"), db.GetValue("b")));
+
+        Assert.Throws<InvalidOperationException>(() => db.Batch(() =>
+        {
+            db.SetValue("a", "changed");
+            db.SaveSheetSync(new SheetSyncState(1, "r1", "h", 0, null));
+            throw new InvalidOperationException("boom");
+        }));
+        Assert.Equal("1", db.GetValue("a"));
+        Assert.Empty(db.LoadSheetSync());
+
+        db.SetValue("c", "3"); // the connection is usable again
+        Assert.Equal("3", db.GetValue("c"));
+    }
+
+    [Fact]
+    public void NotesBatchRaisesOnceAndOnlyWhenSomethingChanged()
+    {
+        using var db = new Database(":memory:");
+        var store = new ClaudeMonitoring.Core.Notes.NotesStore(db);
+        var sources = new List<object?>();
+        store.Changed += sources.Add;
+        var tag = new object();
+
+        store.Batch(() =>
+        {
+            for (var i = 0; i < 3; i++) store.Save(new ClaudeMonitoring.Core.Notes.NoteLine { Date = "2026-12-01", Text = "n" + i, Live = false });
+        }, tag);
+        store.Batch(() => { }, tag);
+
+        Assert.Equal([tag], sources);
+        Assert.Equal(3, store.Range(new DateTime(2026, 12, 1), new DateTime(2026, 12, 2)).Count);
+    }
+}
+
+public sealed class HookIngestTests
+{
+    private static readonly long T0 = new DateTimeOffset(2026, 11, 2, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
+    [Fact]
+    public async Task RunningSessionWithoutNewEventsIsRebuiltOncePerMinute()
+    {
+        var account = new Accounts.AccountConfig { Id = "acc", Label = "ingest-" + Guid.NewGuid().ToString("N") };
+        var path = AppPaths.EventsFileFor(account.Label);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllLines(path,
+        [
+            $$"""{"ts":{{T0}},"event":"UserPromptSubmit","session_id":"s1","cwd":"C:\repo"}""",
+            $$"""{"ts":{{T0 + 300_000}},"event":"PostToolUse","session_id":"s1","tool_name":"Bash"}""",
+        ]);
+        using var db = new Database(":memory:");
+        await using var svc = new HoursService(db, () => [account]);
+        long End() => db.QueryIntervals(0, long.MaxValue).Single().End;
+        try
+        {
+            Assert.True(svc.IngestAccount(account, T0 + 360_000));
+            Assert.Equal(T0 + 360_000, End()); // running: extends to now
+
+            Assert.False(svc.IngestAccount(account, T0 + 370_000)); // 10 s later, no new events: skipped
+            Assert.Equal(T0 + 360_000, End());
+
+            Assert.True(svc.IngestAccount(account, T0 + 420_000)); // a minute after the last rebuild
+            Assert.Equal(T0 + 420_000, End());
+
+            File.AppendAllText(path, $$"""{"ts":{{T0 + 425_000}},"event":"Stop","session_id":"s1"}""" + "\n");
+            Assert.True(svc.IngestAccount(account, T0 + 430_000)); // new events: rebuilt right away
+            Assert.Equal(T0 + 425_000, End());
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 }

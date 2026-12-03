@@ -327,7 +327,11 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
             more |= applied.More;
             pending += ops.Count(o => o.Ref is null || !results.ContainsKey(o.Ref)); // not reached this time
         }
-        foreach (var act in afterSuccess) act(results);
+        // one transaction and a single Changed for the whole sync (not one UI reload per row)
+        store.Batch(() =>
+        {
+            foreach (var act in afterSuccess) act(results);
+        }, this);
         pending += results.Values.Count(r => !r.Ok);
 
         if (conflicts > 0) Log.Info($"sheets sync: {conflicts} conflict(s) resolved in favour of the sheet");

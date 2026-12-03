@@ -41,17 +41,19 @@ public sealed partial class Database
             {
                 MergeIntervalsCore(c, tx, account, group.Key.SessionId, group.Key.Cwd, IntervalSources.Import, group.Select(i => i.Range));
             }
-            foreach (var t in tokens)
+            using (var cmd = Cmd(c, """
+                INSERT INTO token_usage(message_id,account,session_id,cwd,ts,model,input,output,cache_read,cache_creation)
+                VALUES($id,$a,$s,$cwd,$ts,$m,$i,$o,$cr,$cc)
+                ON CONFLICT(message_id) DO UPDATE SET input=excluded.input, output=excluded.output,
+                    cache_read=excluded.cache_read, cache_creation=excluded.cache_creation
+                """, tx))
             {
-                using var cmd = Cmd(c, """
-                    INSERT INTO token_usage(message_id,account,session_id,cwd,ts,model,input,output,cache_read,cache_creation)
-                    VALUES($id,$a,$s,$cwd,$ts,$m,$i,$o,$cr,$cc)
-                    ON CONFLICT(message_id) DO UPDATE SET input=excluded.input, output=excluded.output,
-                        cache_read=excluded.cache_read, cache_creation=excluded.cache_creation
-                    """, tx,
-                    ("$id", t.MessageId), ("$a", account), ("$s", t.SessionId), ("$cwd", t.Cwd), ("$ts", t.Ts), ("$m", t.Model),
-                    ("$i", t.Input), ("$o", t.Output), ("$cr", t.CacheRead), ("$cc", t.CacheCreation));
-                cmd.ExecuteNonQuery();
+                foreach (var t in tokens)
+                {
+                    Bind(cmd, ("$id", t.MessageId), ("$a", account), ("$s", t.SessionId), ("$cwd", t.Cwd), ("$ts", t.Ts), ("$m", t.Model),
+                        ("$i", t.Input), ("$o", t.Output), ("$cr", t.CacheRead), ("$cc", t.CacheCreation));
+                    cmd.ExecuteNonQuery();
+                }
             }
             if (!string.IsNullOrEmpty(sessionId))
             {
@@ -78,24 +80,30 @@ public sealed partial class Database
     private static void MergeIntervalsCore(SqliteConnection c, SqliteTransaction tx, string account, string sessionId, string? cwd,
         string source, IEnumerable<TimeRange> ranges)
     {
+        var added = ranges.ToList();
+        if (added.Count == 0) return;
+        // stored intervals are disjoint and a new range only merges with one it overlaps or touches (end >= its start),
+        // so intervals ending before the earliest new start stay as they are
+        var min = added.Min(r => r.Start);
         var existing = new List<TimeRange>();
         using (var sel = Cmd(c, """
-            SELECT start,"end" FROM intervals WHERE account=$a AND session_id=$s AND source=$src AND cwd IS $cwd
-            """, tx, ("$a", account), ("$s", sessionId), ("$src", source), ("$cwd", cwd)))
+            SELECT start,"end" FROM intervals WHERE account=$a AND session_id=$s AND source=$src AND cwd IS $cwd AND "end" >= $min
+            """, tx, ("$a", account), ("$s", sessionId), ("$src", source), ("$cwd", cwd), ("$min", min)))
         using (var r = sel.ExecuteReader())
         {
             while (r.Read()) existing.Add(new TimeRange(r.GetInt64(0), r.GetInt64(1)));
         }
-        var merged = IntervalMath.Union(existing.Concat(ranges));
-        using (var del = Cmd(c, "DELETE FROM intervals WHERE account=$a AND session_id=$s AND source=$src AND cwd IS $cwd", tx,
-                   ("$a", account), ("$s", sessionId), ("$src", source), ("$cwd", cwd)))
+        var merged = IntervalMath.Union(existing.Concat(added));
+        using (var del = Cmd(c, "DELETE FROM intervals WHERE account=$a AND session_id=$s AND source=$src AND cwd IS $cwd AND \"end\" >= $min", tx,
+                   ("$a", account), ("$s", sessionId), ("$src", source), ("$cwd", cwd), ("$min", min)))
         {
             del.ExecuteNonQuery();
         }
+        using var ins = Cmd(c, "INSERT INTO intervals(account,session_id,cwd,start,\"end\",source) VALUES($a,$s,$cwd,$st,$en,$src)", tx,
+            ("$a", account), ("$s", sessionId), ("$cwd", cwd), ("$src", source));
         foreach (var m in merged)
         {
-            using var ins = Cmd(c, "INSERT INTO intervals(account,session_id,cwd,start,\"end\",source) VALUES($a,$s,$cwd,$st,$en,$src)", tx,
-                ("$a", account), ("$s", sessionId), ("$cwd", cwd), ("$st", m.Start), ("$en", m.End), ("$src", source));
+            Bind(ins, ("$st", m.Start), ("$en", m.End));
             ins.ExecuteNonQuery();
         }
     }
@@ -108,11 +116,14 @@ public sealed partial class Database
         {
             del.ExecuteNonQuery();
         }
-        foreach (var i in intervals)
+        using (var ins = Cmd(c, "INSERT INTO intervals(account,session_id,cwd,start,\"end\",source) VALUES($a,$s,$cwd,$st,$en,'hook')", tx,
+                   ("$a", account), ("$s", sessionId)))
         {
-            using var ins = Cmd(c, "INSERT INTO intervals(account,session_id,cwd,start,\"end\",source) VALUES($a,$s,$cwd,$st,$en,'hook')", tx,
-                ("$a", account), ("$s", sessionId), ("$cwd", i.Cwd), ("$st", i.Start), ("$en", i.End));
-            ins.ExecuteNonQuery();
+            foreach (var i in intervals)
+            {
+                Bind(ins, ("$cwd", i.Cwd), ("$st", i.Start), ("$en", i.End));
+                ins.ExecuteNonQuery();
+            }
         }
         tx.Commit();
     });
@@ -199,25 +210,25 @@ public sealed partial class Database
     public void InsertEvents(string account, IReadOnlyList<HookEvent> events, IngestRow ingest) => Locked(c =>
     {
         using var tx = c.BeginTransaction();
-        foreach (var e in events)
+        using (var ev = Cmd(c, """
+            INSERT INTO events(account,session_id,ts,event,cwd,transcript_path,tool_name,notification_type)
+            VALUES($a,$s,$t,$e,$c,$p,$tn,$nt)
+            """, tx, ("$a", account)))
+        using (var ses = Cmd(c, """
+            INSERT INTO sessions(session_id,account,transcript_path,first_hook_ts) VALUES($s,$a,$p,$t)
+            ON CONFLICT(session_id) DO UPDATE SET
+                first_hook_ts = CASE WHEN sessions.first_hook_ts IS NULL OR excluded.first_hook_ts < sessions.first_hook_ts
+                                     THEN excluded.first_hook_ts ELSE sessions.first_hook_ts END,
+                transcript_path = COALESCE(sessions.transcript_path, excluded.transcript_path)
+            """, tx, ("$a", account)))
         {
-            using (var cmd = Cmd(c, """
-                INSERT INTO events(account,session_id,ts,event,cwd,transcript_path,tool_name,notification_type)
-                VALUES($a,$s,$t,$e,$c,$p,$tn,$nt)
-                """, tx, ("$a", account), ("$s", e.SessionId), ("$t", e.Ts), ("$e", e.Event), ("$c", e.Cwd), ("$p", e.TranscriptPath),
-                ("$tn", e.ToolName), ("$nt", e.NotificationType)))
+            foreach (var e in events)
             {
-                cmd.ExecuteNonQuery();
-            }
-            using (var cmd = Cmd(c, """
-                INSERT INTO sessions(session_id,account,transcript_path,first_hook_ts) VALUES($s,$a,$p,$t)
-                ON CONFLICT(session_id) DO UPDATE SET
-                    first_hook_ts = CASE WHEN sessions.first_hook_ts IS NULL OR excluded.first_hook_ts < sessions.first_hook_ts
-                                         THEN excluded.first_hook_ts ELSE sessions.first_hook_ts END,
-                    transcript_path = COALESCE(sessions.transcript_path, excluded.transcript_path)
-                """, tx, ("$s", e.SessionId), ("$a", account), ("$p", e.TranscriptPath), ("$t", e.Ts)))
-            {
-                cmd.ExecuteNonQuery();
+                Bind(ev, ("$s", e.SessionId), ("$t", e.Ts), ("$e", e.Event), ("$c", e.Cwd), ("$p", e.TranscriptPath),
+                    ("$tn", e.ToolName), ("$nt", e.NotificationType));
+                ev.ExecuteNonQuery();
+                Bind(ses, ("$s", e.SessionId), ("$p", e.TranscriptPath), ("$t", e.Ts));
+                ses.ExecuteNonQuery();
             }
         }
         using (var cmd = Cmd(c, """

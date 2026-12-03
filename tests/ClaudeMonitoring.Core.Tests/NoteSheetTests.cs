@@ -219,6 +219,8 @@ public class NoteEntryStoreTests
                     CREATE TABLE notes_snapshots(day TEXT PRIMARY KEY, lines TEXT NOT NULL);
                     CREATE TABLE kv(key TEXT PRIMARY KEY, value TEXT);
                     CREATE TABLE projects(cwd TEXT PRIMARY KEY, project TEXT NOT NULL);
+                    CREATE TABLE usage_samples(ts INTEGER);
+                    CREATE TABLE intervals(start INTEGER, "end" INTEGER);
                     INSERT INTO notes_snapshots VALUES('2026-11-25', '{J(("Grupo:", false), ("feito", true), ("carregado", false))}');
                     INSERT INTO notes_snapshots VALUES('2026-11-26', '{J(("Grupo:", false), ("carregado", true), ("novo", false))}');
                     INSERT INTO notes_live VALUES(1, '{J(("Grupo:", false), ("novo", false), ("hoje", false))}', '2026-11-27', 1);

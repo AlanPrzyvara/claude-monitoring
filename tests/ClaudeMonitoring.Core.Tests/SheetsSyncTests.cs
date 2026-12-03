@@ -198,6 +198,26 @@ public class SheetsSyncEngineTests
     }
 
     [Fact]
+    public async Task ASyncRaisesChangedOnceFromTheEngine()
+    {
+        Note("2026-12-01", "Revisão");
+        await Sync();
+        _sheet.Rows.Single(x => x.Text == "Revisão").Text = "Revisão final";
+        for (var i = 0; i < 5; i++) _sheet.Add("Dez26", $"2026-12-0{i + 2}", $"Linha {i}");
+        var sources = new List<object?>();
+        _store.Changed += sources.Add;
+
+        var r = await Sync();
+
+        Assert.Equal((1, 5), (r.Pulled, r.CreatedLocal));
+        Assert.Equal([_engine], sources); // one UI reload for the whole sync, tagged with the engine
+        Assert.Equal(6, App().Count); // every row really stored
+        sources.Clear();
+        await Sync();
+        Assert.Empty(sources); // nothing changed, nothing raised
+    }
+
+    [Fact]
     public async Task NewNotesGoToTheMostRecentTab()
     {
         _sheet.Tabs.Add(new SheetTab { Name = "Jan27", Index = 2, DefaultProject = "Projeto X" });

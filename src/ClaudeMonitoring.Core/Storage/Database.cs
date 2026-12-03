@@ -8,11 +8,12 @@ namespace ClaudeMonitoring.Core.Storage;
 /// </summary>
 public sealed partial class Database : IDisposable
 {
-    public const int SchemaVersion = 4;
+    public const int SchemaVersion = 5;
 
     private readonly SqliteConnection _conn;
     private readonly object _gate = new();
     private bool _disposed;
+    private bool _inBatch;
 
     public Database(string path)
     {
@@ -27,6 +28,7 @@ public sealed partial class Database : IDisposable
         Exec("PRAGMA journal_mode=WAL;");
         Exec("PRAGMA synchronous=NORMAL;");
         Exec("PRAGMA busy_timeout=3000;");
+        Exec("PRAGMA journal_size_limit=4194304;"); // the WAL file is truncated back to 4 MiB after checkpoints
         Migrate();
     }
 
@@ -50,7 +52,7 @@ public sealed partial class Database : IDisposable
         if (version >= SchemaVersion) return;
 
         using var tx = _conn.BeginTransaction();
-        foreach (var (target, statements) in new[] { (1, V1), (2, V2), (3, V3), (4, V4) })
+        foreach (var (target, statements) in new[] { (1, V1), (2, V2), (3, V3), (4, V4), (5, V5) })
         {
             if (version >= target) continue;
             foreach (var sql in statements)
@@ -125,7 +127,56 @@ public sealed partial class Database : IDisposable
         "CREATE TABLE IF NOT EXISTS project_colors(project TEXT PRIMARY KEY COLLATE NOCASE, color TEXT NOT NULL)",
     ];
 
+    /// <summary>v5: indexes for the usage chart (ts only) and interval range queries.</summary>
+    private static readonly string[] V5 =
+    [
+        "CREATE INDEX IF NOT EXISTS ix_usage_samples_ts ON usage_samples(ts)",
+        "CREATE INDEX IF NOT EXISTS ix_intervals_end ON intervals(\"end\")",
+    ];
+
     // ---------- helpers ----------
+
+    /// <summary>
+    /// Runs <paramref name="action"/> as one transaction holding the lock: Database calls made inside join it, a
+    /// nested Batch joins the outer one, an exception rolls everything back. Methods that open their own
+    /// SqliteTransaction must not be called inside.
+    /// </summary>
+    public void Batch(Action action)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_inBatch)
+            {
+                action();
+                return;
+            }
+            // raw BEGIN instead of BeginTransaction: commands created inside without a transaction object still run
+            Exec("BEGIN IMMEDIATE;");
+            _inBatch = true;
+            try
+            {
+                action();
+                Exec("COMMIT;");
+            }
+            catch
+            {
+                try
+                {
+                    Exec("ROLLBACK;");
+                }
+                catch (SqliteException)
+                {
+                    // SQLite already rolled back on its own
+                }
+                throw;
+            }
+            finally
+            {
+                _inBatch = false;
+            }
+        }
+    }
 
     private T Locked<T>(Func<SqliteConnection, T> action)
     {
@@ -152,6 +203,16 @@ public sealed partial class Database : IDisposable
         cmd.Transaction = tx;
         foreach (var (n, v) in args) cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
         return cmd;
+    }
+
+    /// <summary>Sets the parameters of a reused command, so a loop runs one prepared statement.</summary>
+    private static void Bind(SqliteCommand cmd, params (string Name, object? Value)[] args)
+    {
+        foreach (var (n, v) in args)
+        {
+            if (cmd.Parameters.Contains(n)) cmd.Parameters[n].Value = v ?? DBNull.Value;
+            else cmd.Parameters.AddWithValue(n, v ?? DBNull.Value);
+        }
     }
 
     private static string? Str(SqliteDataReader r, int i) => r.IsDBNull(i) ? null : r.GetString(i);

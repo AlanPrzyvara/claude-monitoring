@@ -146,6 +146,44 @@ public sealed class NotesStore(Database db)
 
     public Database Database => db;
 
+    // thread running Batch (0 = none): its changes are reported once at the end, other threads' as usual
+    private int _batchThread;
+    private bool _batchChanged;
+
+    /// <summary>
+    /// Runs <paramref name="apply"/> (Save/Delete calls) as one database transaction and raises <see cref="Changed"/>
+    /// once at the end, only if something changed. Not reentrant.
+    /// </summary>
+    public void Batch(Action apply, object? source = null)
+    {
+        var changed = false;
+        db.Batch(() =>
+        {
+            _batchThread = Environment.CurrentManagedThreadId; // set inside the database lock: one batch at a time
+            try
+            {
+                apply();
+            }
+            finally
+            {
+                changed = _batchChanged;
+                _batchThread = 0;
+                _batchChanged = false;
+            }
+        });
+        if (changed) Changed?.Invoke(source);
+    }
+
+    private void Raise(object? source)
+    {
+        if (_batchThread == Environment.CurrentManagedThreadId)
+        {
+            _batchChanged = true;
+            return;
+        }
+        Changed?.Invoke(source);
+    }
+
     public NotesDocument LoadLive(DateTime todayLocal)
     {
         var lines = db.LoadLiveNoteEntries();
@@ -189,16 +227,20 @@ public sealed class NotesStore(Database db)
     {
         var today = string.IsNullOrEmpty(doc.Day) ? NotesLogic.DayKey(DateTime.Today) : doc.Day;
         NotesLogic.AssignGroups(doc.Lines);
-        for (var i = 0; i < doc.Lines.Count; i++)
+        // one transaction instead of one commit per line
+        db.Batch(() =>
         {
-            var l = doc.Lines[i];
-            l.Order = i;
-            l.Live = true;
-            if (string.IsNullOrEmpty(l.Date)) l.Date = today;
-            db.UpsertNoteEntry(l);
-        }
-        if (string.IsNullOrEmpty(db.GetNotesLiveDay())) db.SetNotesLiveDay(today);
-        Changed?.Invoke(source);
+            for (var i = 0; i < doc.Lines.Count; i++)
+            {
+                var l = doc.Lines[i];
+                l.Order = i;
+                l.Live = true;
+                if (string.IsNullOrEmpty(l.Date)) l.Date = today;
+                db.UpsertNoteEntry(l);
+            }
+            if (string.IsNullOrEmpty(db.GetNotesLiveDay())) db.SetNotesLiveDay(today);
+        });
+        Raise(source);
     }
 
     /// <summary>Deletes one entry (checklist Backspace on an empty line, spreadsheet delete).</summary>
@@ -207,7 +249,7 @@ public sealed class NotesStore(Database db)
         if (line.Id == 0) return;
         db.DeleteNoteEntry(line.Id);
         line.Id = 0;
-        Changed?.Invoke(source);
+        Raise(source);
     }
 
     /// <summary>Inserts or updates a single entry (spreadsheet edits).</summary>
@@ -215,7 +257,7 @@ public sealed class NotesStore(Database db)
     {
         if (string.IsNullOrEmpty(line.Date)) line.Date = NotesLogic.DayKey(DateTime.Today);
         db.UpsertNoteEntry(line);
-        Changed?.Invoke(source);
+        Raise(source);
     }
 
     /// <summary>
@@ -228,7 +270,7 @@ public sealed class NotesStore(Database db)
         copy.Id = 0;
         if (string.IsNullOrEmpty(copy.Date)) copy.Date = NotesLogic.DayKey(DateTime.Today);
         db.UpsertNoteEntry(copy);
-        Changed?.Invoke(source);
+        Raise(source);
         return copy;
     }
 
@@ -245,7 +287,7 @@ public sealed class NotesStore(Database db)
             Order = db.MaxLiveNoteOrder() + 1,
         };
         db.UpsertNoteEntry(line);
-        Changed?.Invoke(source);
+        Raise(source);
         return line;
     }
 
