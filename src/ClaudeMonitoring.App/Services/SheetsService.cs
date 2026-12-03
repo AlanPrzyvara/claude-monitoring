@@ -1,3 +1,4 @@
+using System.Net;
 using ClaudeMonitoring.Core;
 using ClaudeMonitoring.Core.Accounts;
 using ClaudeMonitoring.Core.Notes;
@@ -19,13 +20,21 @@ public sealed class SheetsService : IDisposable
     private readonly AppSettings _settings;
     private readonly SheetsSecretStore _secrets = new();
     // the script answers within ~30 s of work plus Google's overhead; leave room so a slow answer is not dropped
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(90) };
+    private readonly HttpClient _http = new(new SocketsHttpHandler
+    {
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = DecompressionMethods.All,
+    }) { Timeout = TimeSpan.FromSeconds(90) };
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Timer _timer;
     private SheetsSyncEngine? _engine;
     private SheetsSecretStore.Secret _secret;
     private int _failures;
     private bool _disposed;
+    // a note changed while a sync was running: the running sync's finally must not wait the full PullInterval
+    private volatile bool _dirty;
+    // from the script's last "info" answer (sync or "Testar conexão"); null until one arrives
+    private bool? _fastTagging;
 
     public SheetsService(NotesStore store, AppSettings settings)
     {
@@ -37,6 +46,7 @@ public sealed class SheetsService : IDisposable
         _store.Changed += source =>
         {
             if (_engine is not null && ReferenceEquals(source, _engine)) return; // our own pulls
+            _dirty = true;
             if (IsActive) Schedule(Debounce);
             else RefreshPending();
         };
@@ -116,7 +126,22 @@ public sealed class SheetsService : IDisposable
 
     public string ScriptSource() => AppsScriptSource.WithToken(Token);
 
-    private ISheetsRemote Remote() => new AppsScriptRemote(_secret.Url, _secret.Token, _http);
+    private ISheetsRemote Remote() => new FastTaggingProbe(new AppsScriptRemote(_secret.Url, _secret.Token, _http), this);
+
+    /// <summary>Remembers <see cref="SheetsInfo.FastTagging"/> from the "info" call the sync already makes.</summary>
+    private sealed class FastTaggingProbe(ISheetsRemote inner, SheetsService owner) : ISheetsRemote
+    {
+        public async Task<SheetsInfo> InfoAsync(bool light, CancellationToken ct)
+        {
+            var info = await inner.InfoAsync(light, ct);
+            owner._fastTagging = info.FastTagging;
+            return info;
+        }
+
+        public Task<SheetsList> ListAsync(IReadOnlyList<string> tabs, string? target, CancellationToken ct) => inner.ListAsync(tabs, target, ct);
+
+        public Task<SheetsApplied> ApplyAsync(IReadOnlyList<SheetOp> ops, CancellationToken ct) => inner.ApplyAsync(ops, ct);
+    }
 
     private SheetsSyncEngine Engine() => _engine ??= new SheetsSyncEngine(_store, Remote(), () => Options);
 
@@ -127,6 +152,7 @@ public sealed class SheetsService : IDisposable
         try
         {
             var info = await new AppsScriptRemote(url.Trim(), Token, _http).InfoAsync(light: false, CancellationToken.None);
+            _fastTagging = info.FastTagging;
             var pattern = new TabNamePattern(Options.TabPattern);
             var (scope, recent) = pattern.Select(info.Tabs, Options.Start);
             var monthTabs = info.Tabs.Where(t => pattern.Parse(t.Name) is not null).ToList();
@@ -200,6 +226,7 @@ public sealed class SheetsService : IDisposable
             if (manual) Schedule(TimeSpan.FromSeconds(2));
             return;
         }
+        _dirty = false; // this sync picks up every change made so far
         Running = true;
         StatusChanged?.Invoke();
         var next = PullInterval;
@@ -219,7 +246,9 @@ public sealed class SheetsService : IDisposable
             if (result.More)
             {
                 // big import: the script works in ~30 s slices; continue right away
-                Progress = "Importando a planilha aos poucos…";
+                Progress = _fastTagging == false
+                    ? "Importando aos poucos… Para acelerar, ative a importação rápida: veja Configurações › Sheets"
+                    : "Importando a planilha aos poucos…";
                 next = TimeSpan.FromSeconds(2);
             }
         }
@@ -260,6 +289,7 @@ public sealed class SheetsService : IDisposable
             {
                 // keep the previous count
             }
+            if (_dirty && next > Debounce) next = Debounce;
             NextAttempt = IsActive ? DateTimeOffset.Now + next : null;
             StatusChanged?.Invoke();
             if (IsActive) Schedule(next);

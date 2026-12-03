@@ -33,7 +33,9 @@ public partial class App
             Log.Error("notification registration failed", ex);
         }
         if (_usage is not null) _usage.UsageFetched += OnUsageFetchedForAlerts;
+        StartupStep("notifications register");
         OnHooksStarted();
+        StartupStep("hooks settings");
     }
 
     partial void OnHooksStarted();
