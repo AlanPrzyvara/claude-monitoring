@@ -9,7 +9,7 @@
   releases.win.json, assets.win.json, RELEASES and the portable zip. Upload ALL of them to the GitHub release v<Version>.
   The delta is built against the newest earlier version folder in ./releases (its full package is copied in
   temporarily and removed afterwards, so each folder holds only its own version).
-  Requires the Velopack CLI: dotnet tool install -g vpk
+  Requires the Velopack CLI: dotnet tool install -g vpk, and the MSVC C++ build tools (NativeAOT hook exe).
 
 .EXAMPLE
   ./scripts/release.ps1 -Version 0.5.0 -PreviousDir $env:RUNNER_TEMP/previous -OutputRoot $env:RUNNER_TEMP/releases
@@ -39,8 +39,17 @@ if (Test-Path $publish) { Remove-Item $publish -Recurse -Force }
 Write-Host "==> dotnet publish $Version ($Runtime)"
 $platform = if ($Runtime -like "*arm64*") { "ARM64" } else { "x64" }
 dotnet publish (Join-Path $root "src/ClaudeMonitoring.App") -c Release -r $Runtime -p:Platform=$platform --self-contained true `
-    -p:Version=$Version -o $publish
+    -p:PublishReadyToRun=true -p:Version=$Version -o $publish
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish falhou" }
+
+# The hook runs on every Claude Code hook event: overwrite the JIT ClaudeMonitoring.Hook.exe with a NativeAOT
+# build at the same path (installed hooks point at it). Needs the MSVC linker (VS "Desktop development with C++").
+# ClaudeMonitoring.Hook.dll stays: the app's deps.json lists it (the app never loads it).
+Write-Host "==> dotnet publish hook NativeAOT ($Runtime)"
+dotnet publish (Join-Path $root "src/ClaudeMonitoring.Hook") -c Release -r $Runtime -p:Version=$Version -o $publish
+if ($LASTEXITCODE -ne 0) { throw "dotnet publish (hook NativeAOT) falhou" }
+# only the JIT exe used these; the pdb is now the AOT one (8+ MB, not shipped)
+"deps.json", "runtimeconfig.json", "pdb" | ForEach-Object { Remove-Item (Join-Path $publish "ClaudeMonitoring.Hook.$_") -ErrorAction SilentlyContinue }
 
 # previous version (highest folder below this one) → its full package + feed let vpk build the delta
 New-Item -ItemType Directory -Force $out | Out-Null

@@ -4,6 +4,7 @@
     <TargetFramework>net11.0-windows</TargetFramework>
     <RootNamespace>ClaudeMonitoring.Hook</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <TieredPGO>true</TieredPGO>
+    <!-- runs on every Claude Code hook event: release.ps1 publishes it NativeAOT (no runtime startup per call) -->
+    <PublishAot>true</PublishAot>
   </PropertyGroup>
 </Project>
