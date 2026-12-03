@@ -4,6 +4,7 @@ using ClaudeMonitoring.App.Controls;
 using ClaudeMonitoring.App.ViewModels;
 using ClaudeMonitoring.Core;
 using ClaudeMonitoring.Core.Storage;
+using ClaudeMonitoring.Core.Usage;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -29,6 +30,12 @@ public sealed partial class OverviewPage : UserControl
     private readonly List<ToggleButtonRef> _range = [];
     private int _days = 7;
     private bool _weekly;
+    // samples of the selected range, read off the UI thread when the range changes or the page is shown; resizing
+    // and "Sessão"/"Semana" only redraw them
+    private List<UsageSampleRow>? _samples;
+    private DateTimeOffset _samplesFrom;
+    private DateTimeOffset _samplesTo;
+    private int _samplesRequest;
 
     private sealed record ToggleButtonRef(Microsoft.UI.Xaml.Controls.Primitives.ToggleButton Button);
 
@@ -48,11 +55,11 @@ public sealed partial class OverviewPage : UserControl
         title.Children.Add(Theme.Text("Histórico de uso", "TitleTextStyle"));
         title.Children.Add(Theme.Text("Amostras registradas a cada atualização do monitor.", "CaptionTextStyle"));
         head.Children.Add(title);
-        var (which, _) = Theme.Segmented(["Sessão", "Semana"], 0, i => { _weekly = i == 1; RenderChart(); }, stretch: false);
+        var (which, _) = Theme.Segmented(["Sessão", "Semana"], 0, i => { _weekly = i == 1; DrawChart(); }, stretch: false);
         which.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(which, 1);
         head.Children.Add(which);
-        var (range, _) = Theme.Segmented(["24 h", "7 dias", "30 dias"], 1, i => { _days = i switch { 0 => 1, 2 => 30, _ => 7 }; RenderChart(); }, stretch: false);
+        var (range, _) = Theme.Segmented(["24 h", "7 dias", "30 dias"], 1, i => { _days = i switch { 0 => 1, 2 => 30, _ => 7 }; ReloadChart(); }, stretch: false);
         range.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(range, 2);
         head.Children.Add(range);
@@ -65,22 +72,26 @@ public sealed partial class OverviewPage : UserControl
         root.Children.Add(BuildWeeklyPeaksCard());
         Content = root;
 
-        _vm.Accounts.CollectionChanged += (_, _) => BuildCards();
         SizeChanged += (_, e) =>
         {
             if ((e.PreviousSize.Width < 1000) != (e.NewSize.Width < 1000)) BuildCards();
         };
         _chart.SizeChanged += (_, e) =>
         {
-            if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 1) RenderChart();
+            if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 1) DrawChart();
         };
+        // the account list lives as long as the app: subscribed only while shown, so a closed dashboard is not kept alive
         Loaded += (_, _) =>
         {
+            _vm.Accounts.CollectionChanged += OnAccountsChanged;
             BuildCards();
-            RenderChart();
+            ReloadChart();
             RenderWeeklyPeaks();
         };
+        Unloaded += (_, _) => _vm.Accounts.CollectionChanged -= OnAccountsChanged;
     }
+
+    private void OnAccountsChanged(object? sender, NotifyCollectionChangedEventArgs e) => BuildCards();
 
     // ---------- account cards (bound to the same view models as the widget) ----------
 
@@ -181,26 +192,44 @@ public sealed partial class OverviewPage : UserControl
 
     // ---------- history chart ----------
 
-    public void RenderChart()
+    /// <summary>Reads the samples of the selected range (off the UI thread) and redraws.</summary>
+    public async void ReloadChart()
     {
-        _chart.Children.Clear();
-        _legend.Children.Clear();
-        var width = _chart.ActualWidth;
-        if (width <= 40) return;
-        var plotLeft = 36.0;
-        var plotWidth = width - plotLeft - 8;
+        var request = ++_samplesRequest;
         var now = DateTimeOffset.UtcNow;
         var from = now.AddDays(-_days);
+        var db = _db();
         List<UsageSampleRow> samples;
         try
         {
-            samples = _db()?.LoadUsageSamples(from.ToUnixTimeMilliseconds()) ?? [];
+            samples = db is null ? [] : await Task.Run(() => db.LoadUsageSamples(from.ToUnixTimeMilliseconds()));
         }
         catch (Exception ex)
         {
             Log.Error("usage history failed", ex);
             samples = [];
         }
+        if (request != _samplesRequest) return;
+        _samples = samples;
+        _samplesFrom = from;
+        _samplesTo = now;
+        DrawChart();
+    }
+
+    private void DrawChart()
+    {
+        // not read yet: draw nothing rather than flash "no samples"
+        if (_samples is not { } samples) return;
+        _chart.Children.Clear();
+        _legend.Children.Clear();
+        var width = _chart.ActualWidth;
+        if (width <= 40) return;
+        var plotLeft = 36.0;
+        var plotWidth = width - plotLeft - 8;
+        var now = _samplesTo;
+        var from = _samplesFrom;
+        var fromMs = from.ToUnixTimeMilliseconds();
+        var toMs = now.ToUnixTimeMilliseconds();
 
         var canvas = new Canvas { Height = ChartHeight + 22 };
         // gridlines 0/50/80/100 %
@@ -238,17 +267,20 @@ public sealed partial class OverviewPage : UserControl
         for (var a = 0; a < accounts.Count; a++)
         {
             var color = (SolidColorBrush)Theme.BrushFromHex(HoursView.Palette[a % HoursView.Palette.Length]);
-            var points = samples.Where(s => s.Account == accounts[a].Id)
+            var id = accounts[a].Id;
+            var points = samples.Where(s => s.Account == id)
                 .Select(s => (s.Ts, Pct: _weekly ? s.WeeklyPct : s.SessionPct))
                 .Where(s => s.Pct is not null)
+                .Select(s => (s.Ts, Pct: s.Pct!.Value))
                 .ToList();
             if (points.Count > 0) any = true;
             var line = new Polyline { Stroke = color, StrokeThickness = 2, StrokeLineJoin = PenLineJoin.Round };
             var area = new Polygon { Fill = new SolidColorBrush(Theme.WithAlpha(color.Color, 0x22)) };
-            foreach (var (ts, pct) in points)
+            // ~2 points per pixel column instead of every sample (17k for 30 days)
+            foreach (var (ts, pct) in ChartPoints.Downsample(points, fromMs, toMs, (int)plotWidth))
             {
-                var x = plotLeft + plotWidth * (ts - from.ToUnixTimeMilliseconds()) / (double)(now - from).TotalMilliseconds;
-                line.Points.Add(new Point(x, Y(Math.Min(pct!.Value, 100))));
+                var x = plotLeft + plotWidth * (ts - fromMs) / (double)(toMs - fromMs);
+                line.Points.Add(new Point(x, Y(Math.Min(pct, 100))));
             }
             if (line.Points.Count > 1)
             {
@@ -268,7 +300,7 @@ public sealed partial class OverviewPage : UserControl
 
             var item = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
             item.Children.Add(new Rectangle { Width = 14, Height = 3, RadiusX = 1.5, RadiusY = 1.5, Fill = color, VerticalAlignment = VerticalAlignment.Center });
-            var last = points.Count > 0 ? $" · agora {Math.Round(points[^1].Pct!.Value)}%" : "";
+            var last = points.Count > 0 ? $" · agora {Math.Round(points[^1].Pct)}%" : "";
             item.Children.Add(Theme.Text(accounts[a].Label + last, "CaptionTextStyle"));
             _legend.Children.Add(item);
         }
