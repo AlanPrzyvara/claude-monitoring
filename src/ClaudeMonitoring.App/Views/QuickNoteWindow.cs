@@ -147,7 +147,7 @@ public sealed partial class QuickNoteWindow : Window
             _text.Focus(FocusState.Keyboard);
             _text.SelectAll();
         };
-        Closed += (_, _) => _closed = true;
+        Closed += static (s, _) => ((QuickNoteWindow)s)._closed = true; // static: see DashboardWindow
         _ = LoadSuggestionAsync();
     }
 
