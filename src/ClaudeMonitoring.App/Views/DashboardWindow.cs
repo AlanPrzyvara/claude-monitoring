@@ -85,7 +85,8 @@ public sealed partial class DashboardWindow : Window
         Grid.SetRow(_nav, 1);
         root.Children.Add(_nav);
         Content = root;
-        Closed += (_, _) => SaveBounds();
+        // static + sender: a Window's own event holding `this` is a native/managed cycle the GC never frees (whole window leaked)
+        Closed += static (s, _) => ((DashboardWindow)s).SaveBounds();
         AppWindow.Changed += (_, e) =>
         {
             if (e.DidSizeChange || e.DidPositionChange) _boundsDirty = true;

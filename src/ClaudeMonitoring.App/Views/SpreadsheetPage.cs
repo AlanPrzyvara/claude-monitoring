@@ -158,7 +158,7 @@ public sealed partial class SpreadsheetPage : UserControl
         _searchTimer = DispatcherQueue.CreateTimer();
         _searchTimer.Interval = TimeSpan.FromMilliseconds(200);
         _searchTimer.IsRepeating = false;
-        _searchTimer.Tick += (_, _) => OnFiltersChanged();
+        _searchTimer.OnTick(this, static p => p.OnFiltersChanged());
         _search.TextChanged += (_, _) =>
         {
             _searchTimer.Stop();
@@ -486,10 +486,15 @@ public sealed partial class SpreadsheetPage : UserControl
     private static string RowKey(NoteLine l) =>
         $"{l.Id}\u001e{l.Date}\u001e{l.Text}\u001e{l.DurationMinutes}\u001e{(int)l.Extra}\u001e{l.Checked}\u001e{l.Group}\u001e{(int)l.Kind}";
 
-    /// <summary>Builds a row only when the repeater brings it on screen.</summary>
+    /// <summary>
+    /// Builds a row only when the repeater brings it on screen. Holds the page weakly: the native repeater keeps this
+    /// plain C# object alive by ref count, and a strong page reference would be a cycle the GC never frees.
+    /// </summary>
     private sealed partial class RowFactory(SpreadsheetPage page) : IElementFactory
     {
-        public UIElement GetElement(ElementFactoryGetArgs args) => args.Data switch
+        private readonly WeakReference<SpreadsheetPage> _page = new(page);
+
+        public UIElement GetElement(ElementFactoryGetArgs args) => !_page.TryGetTarget(out var page) ? new Border() : args.Data switch
         {
             NoteDayHeader h => page.DayHeader(h),
             NoteLine line => page.Row(line, page._index.TryGetValue(line, out var i) ? i : 0),

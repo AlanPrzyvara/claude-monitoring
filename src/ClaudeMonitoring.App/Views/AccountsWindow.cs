@@ -89,7 +89,7 @@ public sealed partial class AccountsWindow : Window
         root.Loaded += (_, _) => scroller.Focus(FocusState.Pointer);
         root.Children.Add(scroller);
         Content = root;
-        Closed += (_, _) => _loginCts?.Cancel();
+        Closed += static (s, _) => ((AccountsWindow)s)._loginCts?.Cancel(); // static: see DashboardWindow
         Rebuild();
     }
 

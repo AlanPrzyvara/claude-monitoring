@@ -84,7 +84,7 @@ public sealed partial class MessageWindow : Window
         AppWindow.Resize(new SizeInt32((int)Math.Ceiling(DialogWidth * scale), (int)Math.Ceiling(height * scale)));
         CenterOnScreen();
         root.Loaded += (_, _) => ok.Focus(FocusState.Programmatic);
-        Closed += (_, _) => _result.TrySetResult(false);
+        Closed += static (s, _) => ((MessageWindow)s)._result.TrySetResult(false); // static: see DashboardWindow
     }
 
     private double GetScale()

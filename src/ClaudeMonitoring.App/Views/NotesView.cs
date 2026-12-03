@@ -74,11 +74,11 @@ public sealed partial class NotesView : UserControl
         _saveTimer = DispatcherQueue.CreateTimer();
         _saveTimer.Interval = TimeSpan.FromSeconds(1);
         _saveTimer.IsRepeating = false;
-        _saveTimer.Tick += (_, _) => SaveNow();
+        _saveTimer.OnTick(this, static v => v.SaveNow());
 
         _dayTimer = DispatcherQueue.CreateTimer();
         _dayTimer.Interval = TimeSpan.FromMinutes(1);
-        _dayTimer.Tick += (_, _) => CheckDay();
+        _dayTimer.OnTick(this, static v => v.CheckDay());
 
         Content = BuildLayout();
         // the store lives as long as the app: subscribed only while shown, so a closed dashboard is not kept alive
