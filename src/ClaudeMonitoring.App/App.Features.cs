@@ -28,6 +28,7 @@ public partial class App
         {
             Log.Error("database open failed", ex);
         }
+        StartupStep("restore check + database open + migrations");
 
         UIElement hoursContent;
         UIElement notesContent = new TextBlock { Text = "Notas indisponíveis.", FontSize = 11 };
@@ -35,6 +36,7 @@ public partial class App
         {
             var db = _db;
             SeedUsageHistory(db);
+            StartupStep("history seed");
             if (Services.DemoUsageHandler.Enabled) _usage!.UsageFetched += (account, data) => DemoBackfill(db, account.Id, data);
             _usage!.UsageFetched += (account, data) =>
             {
@@ -48,9 +50,11 @@ public partial class App
                 }
             };
             _hours = new HoursService(db, () => Settings.Accounts.ToList());
+            StartupStep("hours service");
             _hoursView = new HoursView(_hours, () => Settings.Accounts.ToList());
             hoursContent = _hoursView;
             notesContent = CreateNotesView(db) ?? notesContent;
+            StartupStep("drawer views");
             _hours.Start();
             StartBackups();
         }
@@ -58,11 +62,13 @@ public partial class App
         {
             hoursContent = new TextBlock { Text = "Banco de dados indisponível — veja app.log.", FontSize = 11, TextWrapping = TextWrapping.Wrap, Width = HoursView.ViewWidth };
         }
+        StartupStep("hours start + backups");
         _window!.SetDrawerViews(hoursContent, notesContent);
         _window.DrawerShown += tab =>
         {
             if (tab == "hours") _ = _hoursView?.ReloadAsync();
         };
+        StartupStep("set drawer views");
         OnFeaturesStarted();
     }
 

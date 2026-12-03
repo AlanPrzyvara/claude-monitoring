@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using ClaudeMonitoring.App.Services;
 using ClaudeMonitoring.App.ViewModels;
 using ClaudeMonitoring.Core;
@@ -46,13 +47,24 @@ public partial class App : Application
     public SheetsService? Sheets { get; private set; }
     public DispatcherQueue Dispatcher => _dispatcher!;
 
+    private readonly Stopwatch _startup = new();
+
+    /// <summary>Logs how long the startup step that just ended took ("startup: &lt;step&gt; &lt;ms&gt;", see Diagnóstico).</summary>
+    private void StartupStep(string step)
+    {
+        Log.Info($"startup: {step} {_startup.ElapsedMilliseconds}");
+        _startup.Restart();
+    }
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        _startup.Start();
         _dispatcher = DispatcherQueue.GetForCurrentThread();
         AppPaths.EnsureDataDir();
         _settingsStore = new SettingsStore();
         Settings = _settingsStore.Load();
         InstallMaintenance.RepairPaths(Settings);
+        StartupStep("settings");
 
         _usageClient = new UsageClient(DemoUsageHandler.Enabled ? new DemoUsageHandler() : null);
         _oauth = new OAuthClient();
@@ -63,9 +75,11 @@ public partial class App : Application
         _usage.UsageFetched += (account, data) => ViewModel.History.Add(account.Id, DateTimeOffset.UtcNow, data);
 
         ViewModel.SyncAccounts(Settings.Accounts, id => _usage.GetState(id));
+        StartupStep("usage service");
 
         Services.AppearanceService.ApplyResources(Settings.Appearance);
         _window = new MainWindow(ViewModel, Settings, SaveSettings, OnRefreshRequested);
+        StartupStep("main window");
         _window.ShownChanged += visible => _tray?.SetWindowVisible(visible);
         _window.OpenSettings = () => OpenSettingsWindow("appearance");
         _window.OpenDashboard = () => OpenDashboard();
@@ -85,21 +99,31 @@ public partial class App : Application
             TestNotification = SendTestNotification,
             Exit = ExitApp,
         });
+        StartupStep("tray");
 
         OnServicesStarting();
-        StartShortcuts();
-        StartUpdates();
-        if (NotesStore is { } notes)
-        {
-            Sheets = new SheetsService(notes, Settings);
-            Sheets.Start();
-        }
+        // every UsageFetched handler is subscribed now (history, database, alerts): poll without waiting for the rest
+        _usage.Start();
+        StartShortcuts(); // after notifications registration: a failed shortcut shows a toast
+        StartupStep("shortcuts");
 
         if (Settings.WindowVisible) _window.ShowWindow(activate: true);
         _tray.SetWindowVisible(_window.IsShown);
         UpdateTray();
+        StartupStep("show window");
 
-        _usage.Start();
+        // network services wait until the window has painted
+        _dispatcher.TryEnqueue(DispatcherQueuePriority.Low, () =>
+        {
+            if (_exiting) return;
+            StartUpdates();
+            if (NotesStore is { } notes)
+            {
+                Sheets = new SheetsService(notes, Settings);
+                Sheets.Start();
+            }
+            StartupStep("updates + sheets (deferred)");
+        });
     }
 
     /// <summary>Extension point for optional services (hours, notifications, notes).</summary>
