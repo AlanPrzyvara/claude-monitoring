@@ -33,11 +33,15 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
     public string LastDefaultProject { get; private set; } = "";
 
     // ---------- mapping ----------
+    // After taking a row from the sheet the stored hash is the sheet's: if the app reads it differently (a weekend extra by
+    // its date) that difference is a local change and is pushed back once.
 
     public static string TypeOf(ExtraType t) => t switch
     {
         ExtraType.Extra => SheetRowTypes.Extra,
         ExtraType.ExtraNoturno => SheetRowTypes.ExtraNoturno,
+        ExtraType.ExtraFds => SheetRowTypes.ExtraFds,
+        ExtraType.ExtraNoturnoFds => SheetRowTypes.ExtraNoturnoFds,
         _ => SheetRowTypes.Normal,
     };
 
@@ -45,6 +49,8 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
     {
         SheetRowTypes.Extra => ExtraType.Extra,
         SheetRowTypes.ExtraNoturno => ExtraType.ExtraNoturno,
+        SheetRowTypes.ExtraFds => ExtraType.ExtraFds,
+        SheetRowTypes.ExtraNoturnoFds => ExtraType.ExtraNoturnoFds,
         _ => ExtraType.Normal,
     };
 
@@ -62,7 +68,9 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
     public static string HashRemote(SheetRow r, string defaultProject) =>
         Hash(r.Date, string.IsNullOrWhiteSpace(r.Project) ? defaultProject : r.Project, r.Text, r.Type, r.DurationMinutes);
 
-    private static string MatchKey(string date, string text, string type) => $"{date}|{NormText(text).ToLowerInvariant()}|{type}";
+    // the type as it applies on that date, so a red "extra" row on a Saturday still matches the app's weekend extra
+    private static string MatchKey(string date, string text, string type) =>
+        $"{date}|{NormText(text).ToLowerInvariant()}|{TypeOf(NoteSheet.ForDate(ExtraOf(type), date))}";
 
     private bool InScope(NoteLine e, string startKey, bool linked) =>
         !string.IsNullOrWhiteSpace(e.Text) && string.CompareOrdinal(e.Date, startKey) >= 0 && (linked || e.Kind != NoteLineKind.Group);
@@ -195,7 +203,7 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
                         _db.DeleteSheetSync(st.EntryId);
                         var e = NewEntry(row);
                         store.Save(e, this);
-                        _db.SaveSheetSync(new SheetSyncState(e.Id, row.Id, HashApp(e, defaultProject), now, row.Tab));
+                        _db.SaveSheetSync(new SheetSyncState(e.Id, row.Id, HashRemote(row, defaultProject), now, row.Tab));
                     });
                     createdLocal++;
                     conflicts++;
@@ -252,7 +260,7 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
                 afterSuccess.Add(_ =>
                 {
                     Pull(e, row);
-                    _db.SaveSheetSync(st with { LastHash = HashApp(e, defaultProject), LastSyncedAt = now, Tab = row.Tab });
+                    _db.SaveSheetSync(st with { LastHash = HashRemote(row, defaultProject), LastSyncedAt = now, Tab = row.Tab });
                 });
                 pulled++;
             }
@@ -282,7 +290,7 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
                     afterSuccess.Add(_ =>
                     {
                         Pull(e, r);
-                        _db.SaveSheetSync(new SheetSyncState(e.Id, r.Id, HashApp(e, defaultProject), now, r.Tab));
+                        _db.SaveSheetSync(new SheetSyncState(e.Id, r.Id, HashRemote(r, defaultProject), now, r.Tab));
                     });
                     pulled++;
                 }
@@ -308,7 +316,7 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
             {
                 var e = NewEntry(row);
                 store.Save(e, this);
-                _db.SaveSheetSync(new SheetSyncState(e.Id, row.Id, HashApp(e, defaultProject), now, row.Tab));
+                _db.SaveSheetSync(new SheetSyncState(e.Id, row.Id, HashRemote(row, defaultProject), now, row.Tab));
             });
             createdLocal++;
         }

@@ -11,12 +11,17 @@ public enum NoteLineKind
     Note,
 }
 
-/// <summary>Kind of hours of a note in the spreadsheet: normal, overtime or night overtime.</summary>
+/// <summary>
+/// Kind of hours of a note in the spreadsheet: normal, overtime or night overtime, on weekdays (50%) or on the weekend
+/// (FDS, 100%). The FDS variants are not picked by hand: <see cref="NoteLine.Extra"/> follows the note's date.
+/// </summary>
 public enum ExtraType
 {
     Normal = 0,
     Extra = 1,
     ExtraNoturno = 2,
+    ExtraFds = 3,
+    ExtraNoturnoFds = 4,
 }
 
 /// <summary>
@@ -35,7 +40,14 @@ public sealed class NoteLine
     public string Date { get; set; } = "";
 
     public int? DurationMinutes { get; set; }
-    public ExtraType Extra { get; set; }
+    private ExtraType _extra;
+
+    /// <summary>Extra / Extra noturno become their FDS variant on Saturday and Sunday (and back on weekdays), by <see cref="Date"/>.</summary>
+    public ExtraType Extra
+    {
+        get => NoteSheet.ForDate(_extra, Date);
+        set => _extra = value;
+    }
 
     /// <summary>Shown in the live checklist.</summary>
     public bool Live { get; set; } = true;

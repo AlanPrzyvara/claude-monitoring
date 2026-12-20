@@ -76,6 +76,35 @@ test('apply creates rows in the first template row with the right date conventio
   assert.strictEqual(s.rows[9][4].v, 'noturnas');
 });
 
+test('weekend types are green rows (with "noturno" in E for the night one), both ways', () => {
+  const book = makeBook();
+  const s = sampleTab(book);
+  const call = load(book);
+  const res = call({ action: 'apply', ops: [
+    { op: 'upsert', ref: '1', tab: 'Dez26', date: '2026-12-05', project: '', text: 'Sábado', type: 'extra_fds', durationMinutes: 60 },
+    { op: 'upsert', ref: '2', tab: 'Dez26', date: '2026-12-06', project: '', text: 'Domingo à noite', type: 'extra_noturno_fds', durationMinutes: 30 },
+  ] });
+  assert.ok(res.ok);
+  assert.strictEqual(s.rows[6][0].bg, '#93c47d');
+  assert.strictEqual(s.rows[7][0].bg, '#93c47d');
+  assert.strictEqual(s.rows[6][4].v, '');
+  assert.strictEqual(s.rows[7][4].v, 'noturno');
+  let list = call({ action: 'list', tabs: ['Dez26'] }).rows;
+  assert.strictEqual(list.find(r => r.text === 'Sábado').type, 'extra_fds');
+  assert.strictEqual(list.find(r => r.text === 'Domingo à noite').type, 'extra_noturno_fds');
+  // a lighter green painted by hand also counts
+  s.rows[6].forEach(c => { c.bg = '#b6d7a8'; });
+  list = call({ action: 'list', tabs: ['Dez26'] }).rows;
+  assert.strictEqual(list.find(r => r.text === 'Sábado').type, 'extra_fds');
+  // weekend extra -> plain extra repaints the row red; extra -> weekend repaints it green
+  call({ action: 'apply', ops: [
+    { op: 'upsert', ref: '3', id: res.results[0].id, tab: 'Dez26', date: '2026-12-04', project: '', text: 'Sábado', type: 'extra', durationMinutes: 60 },
+    { op: 'upsert', ref: '4', id: list.find(r => r.text === 'Deploy').id, tab: 'Dez26', date: '2026-12-05', project: 'Projeto Y', text: 'Deploy', type: 'extra_fds', durationMinutes: 90 },
+  ] });
+  assert.strictEqual(s.rows[6][0].bg, '#e06666');
+  assert.strictEqual(s.rows[4][0].bg, '#93c47d');
+});
+
 test('apply inserts a row above the totals when no template row is left', () => {
   const book = makeBook();
   const s = sampleTab(book);

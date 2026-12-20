@@ -198,6 +198,30 @@ public class SheetsSyncEngineTests
     }
 
     [Fact]
+    public async Task ARedExtraOnASaturdayIsPushedBackAsWeekendOnceThenSettles()
+    {
+        _sheet.Add("Dez26", "2026-12-05", "Plantão de sábado", SheetRowTypes.Extra, 60, "Projeto X");
+        await Sync();
+        Assert.Equal(ExtraType.ExtraFds, App().Single().Extra);
+        await Sync();
+        Assert.Equal(SheetRowTypes.ExtraFds, _sheet.Rows.Single().Type);
+        var again = await Sync();
+        Assert.Equal(0, again.Changes);
+    }
+
+    [Fact]
+    public async Task AWeekendNoteMatchesItsRedTwinInsteadOfDuplicating()
+    {
+        Note("2026-12-06", "Deploy de domingo", ExtraType.Extra, 60);
+        _sheet.Add("Dez26", "2026-12-06", "Deploy de domingo", SheetRowTypes.Extra, 60, "Projeto X");
+        await Sync();
+        await Sync();
+        Assert.Equal(SheetRowTypes.ExtraFds, _sheet.Rows.Single().Type);
+        Assert.Single(App());
+        Assert.Equal(0, (await Sync()).Changes);
+    }
+
+    [Fact]
     public async Task ASyncRaisesChangedOnceFromTheEngine()
     {
         Note("2026-12-01", "Revisão");
@@ -396,9 +420,13 @@ public class SheetsSyncEngineTests
         Note("2026-12-02", "Normal");
         Note("2026-12-02", "Extra", ExtraType.Extra, 60);
         Note("2026-12-02", "Noturno", ExtraType.ExtraNoturno, 120);
+        Note("2026-12-05", "FDS", ExtraType.Extra, 30); // Saturday: becomes FDS by itself
+        Note("2026-12-06", "Noturno FDS", ExtraType.ExtraNoturno, 45);
         await Sync();
-        Assert.Equal([SheetRowTypes.Normal, SheetRowTypes.Extra, SheetRowTypes.ExtraNoturno],
-            new[] { "Normal", "Extra", "Noturno" }.Select(t => _sheet.Rows.Single(r => r.Text == t).Type));
+        Assert.Equal([SheetRowTypes.Normal, SheetRowTypes.Extra, SheetRowTypes.ExtraNoturno, SheetRowTypes.ExtraFds, SheetRowTypes.ExtraNoturnoFds],
+            new[] { "Normal", "Extra", "Noturno", "FDS", "Noturno FDS" }.Select(t => _sheet.Rows.Single(r => r.Text == t).Type));
+        foreach (var t in new[] { ExtraType.Normal, ExtraType.Extra, ExtraType.ExtraNoturno, ExtraType.ExtraFds, ExtraType.ExtraNoturnoFds })
+            Assert.Equal(t, SheetsSyncEngine.ExtraOf(SheetsSyncEngine.TypeOf(t)));
     }
 
     [Fact]

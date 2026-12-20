@@ -54,7 +54,7 @@ app "Uso Claude" (no code was copied).
 <p align="center">
   <img src="docs/screenshots/spreadsheet.png" alt="Dashboard, Notes spreadsheet" width="760">
 </p>
-<p align="center"><em>Painel › Planilha (Dashboard › Spreadsheet): all of the month's notes with duration and type (Normal / Extra / Extra noturno — night overtime), totals and export.</em></p>
+<p align="center"><em>Painel › Planilha (Dashboard › Spreadsheet): all of the month's notes with duration and type (Normal / Extra / Extra noturno — night overtime / Extra FDS — weekend overtime / Extra noturno FDS), totals and export.</em></p>
 
 <table>
   <tr>
@@ -127,7 +127,8 @@ in the Start Menu and on the Desktop, and it already bundles .NET and the Window
 - **Quick note with a global shortcut** — **Win + J** by default (change it in *Configurações › Atalhos*): copies the
   selected text in the foreground app (simulates Ctrl+C and then restores what was on the clipboard; with no
   selection, it uses the clipboard text) and opens a small window to save it to today's notes, with a duration
-  (`hh:mm`, optional) and a type (Normal / Extra / Extra noturno). Enter saves, Shift+Enter inserts a line break, Esc
+  (`hh:mm`, optional) and a type (Normal / Extra / Extra noturno; on a Saturday or Sunday an extra becomes Extra FDS / Extra noturno FDS
+  — weekend, paid at 100% — automatically). Enter saves, Shift+Enter inserts a line break, Esc
   cancels. If the combination is already used by Windows or another app, the app warns you and you pick another one.
   You can also set a shortcut to show/hide the window.
 - **Dashboard** (↗ button at the top of the window or *Abrir painel* — Open dashboard — in the tray): a large,
@@ -141,8 +142,8 @@ in the Start Menu and on the Desktop, and it already bundles .NET and the Window
   neste dia · anotado · sem anotação" (Claude Code on this day · noted · not noted). The quick note suggests as its
   duration today's Claude Code time that has not been noted yet.
   Edit directly in the table (duration accepts `2:30`, `02:30`, `150` minutes or
-  `1h30`), the type cycles with a click (Normal → Extra → Extra noturno), add and delete rows, and period totals
-  (total, Extra, Extra noturno). **Export**: the whole month or only the extras, as **PDF** (A4 report) or
+  `1h30`), the type cycles with a click (Normal → Extra → Extra noturno; on weekends it becomes FDS by the date), add and delete rows, and period totals
+  (total and one per extra type). **Export**: the whole month or only the extras, as **PDF** (A4 report) or
   **XLSX** (dates and durations as Excel values, frozen header and a totals row with formulas).
 - **Google Sheets sync** (optional): notes from the Spreadsheet go to and come back from a Google spreadsheet with one
   tab per month — see [Google Sheets sync](#google-sheets-sync). Without internet, changes are kept in the app
@@ -210,6 +211,8 @@ Web App on the spreadsheet itself — the app does not need your Google password
 | **blue** row | **Normal** note |
 | **red** row (any reddish shade) | **Extra** |
 | red row with `noturno` in column E | **Extra noturno** |
+| **green** row (any greenish shade) | **Extra FDS** (weekend, 100%) |
+| green row with `noturno` in column E | **Extra noturno FDS** |
 | A — Data (normal rows without a date inherit the date from the row above) | Date |
 | C — Projeto | Group (with no group, uses the project already filled in on the template row) |
 | D — Nome da task | Note |

@@ -37,7 +37,7 @@ public static class NotesExport
             ws.Cell(r, 5).Value = NoteSheet.ExtraLabel(row.Extra);
             if (row.Extra != ExtraType.Normal)
             {
-                ws.Cell(r, 5).Style.Font.FontColor = row.Extra == ExtraType.Extra ? XLColor.FromHtml("#B9583A") : XLColor.FromHtml("#4B4FB8");
+                ws.Cell(r, 5).Style.Font.FontColor = NoteSheet.IsNight(row.Extra) ? XLColor.FromHtml("#4B4FB8") : XLColor.FromHtml("#B9583A");
                 ws.Cell(r, 5).Style.Font.Bold = true;
             }
             if (r % 2 == 1) ws.Range(r, 1, r, Headers.Length).Style.Fill.BackgroundColor = XLColor.FromHtml("#F6F4F2");
@@ -47,12 +47,8 @@ public static class NotesExport
         var last = Math.Max(2, r - 1);
         var dur = $"D2:D{last}";
         var type = $"E2:E{last}";
-        var totals = new (string Label, string Formula)[]
-        {
-            ("Total", $"SUM({dur})"),
-            ("Total Extra", $"SUMIF({type},\"Extra\",{dur})"),
-            ("Total Extra noturno", $"SUMIF({type},\"Extra noturno\",{dur})"),
-        };
+        var totals = NoteSheet.TotalRows(NoteSheet.Totals(rows))
+            .Select(x => (x.Label, Formula: x.Type is { } et ? $"SUMIF({type},\"{NoteSheet.ExtraLabel(et)}\",{dur})" : $"SUM({dur})"));
         var t = r + 1;
         foreach (var (label, formula) in totals)
         {
@@ -72,7 +68,7 @@ public static class NotesExport
         ws.Column(2).Width = Math.Clamp(rows.Select(x => (x.Group ?? "").Length).DefaultIfEmpty(0).Max() + 3, 10, 30);
         ws.Column(3).Width = Math.Clamp(rows.Select(x => x.DisplayText.Length).DefaultIfEmpty(0).Max() + 3, 24, 70);
         ws.Column(4).Width = 10;
-        ws.Column(5).Width = 15;
+        ws.Column(5).Width = 19;
         ws.PageSetup.PageOrientation = XLPageOrientation.Portrait;
         ws.PageSetup.PaperSize = XLPaperSize.A4Paper;
         ws.PageSetup.FitToPages(1, 0);
@@ -131,7 +127,7 @@ public static class NotesExport
         table.Borders.Bottom.Width = 0.25;
         table.Borders.Bottom.Color = Color.FromRgb(0xDD, 0xDD, 0xDD);
         table.Rows.LeftIndent = 0;
-        double[] widths = [2.2, 3.2, 8.0, 1.8, 2.6];
+        double[] widths = [2.2, 3.2, 7.4, 1.8, 3.2];
         foreach (var w in widths)
         {
             var col = table.AddColumn(Unit.FromCentimeter(w));
@@ -163,7 +159,7 @@ public static class NotesExport
             if (r.Extra != ExtraType.Normal)
             {
                 type.Format.Font.Bold = true;
-                type.Format.Font.Color = r.Extra == ExtraType.Extra ? Color.FromRgb(0xB9, 0x58, 0x3A) : Color.FromRgb(0x4B, 0x4F, 0xB8);
+                type.Format.Font.Color = NoteSheet.IsNight(r.Extra) ? Color.FromRgb(0x4B, 0x4F, 0xB8) : Color.FromRgb(0xB9, 0x58, 0x3A);
             }
         }
         if (rows.Count == 0)
@@ -175,11 +171,11 @@ public static class NotesExport
 
         var totals = NoteSheet.Totals(rows);
         var summary = section.AddTable();
-        summary.Rows.LeftIndent = Unit.FromCentimeter(10.2);
-        summary.AddColumn(Unit.FromCentimeter(4.2));
+        summary.Rows.LeftIndent = Unit.FromCentimeter(9.4);
+        summary.AddColumn(Unit.FromCentimeter(5.0));
         summary.AddColumn(Unit.FromCentimeter(3.4)).Format.Alignment = ParagraphAlignment.Right;
         summary.Format.SpaceBefore = Unit.FromCentimeter(0.4);
-        foreach (var (label, minutes) in new[] { ("Total", totals.TotalMinutes), ("Total Extra", totals.ExtraMinutes), ("Total Extra noturno", totals.NightMinutes) })
+        foreach (var (label, _, minutes) in NoteSheet.TotalRows(totals))
         {
             var row = summary.AddRow();
             row.TopPadding = 3;

@@ -10,7 +10,8 @@
  *
  * Sheet layout (one tab per month, e.g. "Dez26"):
  *   row 1  header  A Data | B Colaborador | C Projeto | D Nome da task | E Link da task | F Tempo gasto
- *   rows   data:   blue fills = normal note, red fills = extra, red + "noturno" in E = night extra.
+ *   rows   data:   blue fills = normal note, red fills = extra, green fills = weekend extra (100%);
+ *          "noturno" in E (red or green) = night extra.
  *          A = date (normal rows of the same day may leave A empty: they inherit the date above),
  *          C = project, D = note, F = duration ([h]:mm). Column B is never touched.
  *   Marker rows (merged, or text in A that is not a date) and totals rows are ignored and never modified.
@@ -22,6 +23,7 @@ var ID_KEY = 'cm_id';
 var COLS = 6; // A..F
 var NORMAL_FILLS = ['#ecf6ff', '#e3ecfc', null, '#d8e6fe', '#ecf6ff', '#d8e6fe']; // null = keep (C)
 var EXTRA_FILLS = ['#e06666', '#e06666', null, '#e06666', '#e06666', '#e06666'];
+var WEEKEND_FILLS = ['#93c47d', '#93c47d', null, '#93c47d', '#93c47d', '#93c47d'];
 var NIGHT = 'noturno';
 
 function doPost(e) {
@@ -87,6 +89,18 @@ function isReddish_(hex) {
   return r >= 180 && r - g >= 40 && r - b >= 40;
 }
 
+function isGreenish_(hex) {
+  if (!hex || hex.charAt(0) !== '#' || hex.length < 7) return false;
+  var r = parseInt(hex.substr(1, 2), 16), g = parseInt(hex.substr(3, 2), 16), b = parseInt(hex.substr(5, 2), 16);
+  return g >= 150 && g - r >= 30 && g - b >= 30;
+}
+
+/** Fill colour of a row type: 'normal' (blue), 'red' (extra) or 'green' (weekend extra). */
+function colorOf_(type) {
+  if (type === 'extra_fds' || type === 'extra_noturno_fds') return 'green';
+  return type === 'normal' ? 'normal' : 'red';
+}
+
 function str_(v) {
   return v === null || v === undefined ? '' : String(v);
 }
@@ -134,9 +148,11 @@ function kindOf_(rowIndex, row, merged) {
 }
 
 function typeOf_(row, bgs) {
-  var red = isReddish_(str_(bgs[0]).toLowerCase()) || isReddish_(str_(bgs[3]).toLowerCase());
-  if (!red) return 'normal';
-  return str_(row[4]).trim().toLowerCase() === NIGHT ? 'extra_noturno' : 'extra';
+  var a = str_(bgs[0]).toLowerCase(), d = str_(bgs[3]).toLowerCase();
+  var night = str_(row[4]).trim().toLowerCase() === NIGHT;
+  if (isGreenish_(a) || isGreenish_(d)) return night ? 'extra_noturno_fds' : 'extra_fds';
+  if (isReddish_(a) || isReddish_(d)) return night ? 'extra_noturno' : 'extra';
+  return 'normal';
 }
 
 // ---------- per-call cache ----------
@@ -467,7 +483,7 @@ function rowOfType_(s, type, exceptRow) {
   for (var i = s.values.length - 1; i >= 1; i--) {
     if (i + 1 === exceptRow || kindOf_(i + 1, s.values[i], s.merged) !== 'data') continue;
     var t = typeOf_(s.values[i], s.bgs[i]);
-    if ((type === 'normal') === (t === 'normal')) return i + 1;
+    if (colorOf_(type) === colorOf_(t)) return i + 1;
   }
   return null;
 }
@@ -480,7 +496,7 @@ function paint_(s, rowIndex, type) {
     var bg = s.bgs[source - 1];
     current[0] = bg[0]; current[1] = bg[1]; current[3] = bg[3]; current[4] = bg[4]; current[5] = bg[5];
   } else {
-    var fills = type === 'normal' ? NORMAL_FILLS : EXTRA_FILLS;
+    var fills = { normal: NORMAL_FILLS, red: EXTRA_FILLS, green: WEEKEND_FILLS }[colorOf_(type)];
     for (var c = 0; c < COLS; c++) if (fills[c]) current[c] = fills[c];
   }
   s.sheet.getRange(rowIndex, 1, 1, COLS).setBackgrounds([current]);
@@ -523,7 +539,7 @@ function write_(sheet, rowIndex, op, isNew, tz) {
   next[3] = op.text || '';
   // E: only the "noturno" marker is managed; other text is preserved
   var e = str_(row[4]).trim().toLowerCase();
-  if (type === 'extra_noturno') next[4] = NIGHT;
+  if (type === 'extra_noturno' || type === 'extra_noturno_fds') next[4] = NIGHT;
   else if (e === NIGHT) next[4] = '';
   // F: duration
   if (op.durationMinutes) next[5] = op.durationMinutes / 1440;
@@ -557,7 +573,7 @@ function write_(sheet, rowIndex, op, isNew, tz) {
   s.values[rowIndex - 1] = next;
   // repaint only when the row does not already have the colour of its type (template rows are already blue)
   var shownType = typeOf_(next, bgsOf_(s, rowIndex));
-  var needsPaint = isNew ? (shownType === 'normal') !== (type === 'normal') : (oldType === 'normal') !== (type === 'normal');
+  var needsPaint = colorOf_(isNew ? shownType : oldType) !== colorOf_(type);
   if (needsPaint) paint_(s, rowIndex, type);
 }
 

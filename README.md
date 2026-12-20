@@ -51,7 +51,7 @@ de macOS "Uso Claude" (nenhum código foi copiado).
 <p align="center">
   <img src="docs/screenshots/spreadsheet.png" alt="Painel, Planilha de notas" width="760">
 </p>
-<p align="center"><em>Painel › Planilha: todas as anotações do mês com duração e tipo (Normal / Extra / Extra noturno), totais e exportação.</em></p>
+<p align="center"><em>Painel › Planilha: todas as anotações do mês com duração e tipo (Normal / Extra / Extra noturno / Extra FDS / Extra noturno FDS), totais e exportação.</em></p>
 
 <table>
   <tr>
@@ -119,7 +119,8 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
 - **Nota rápida com atalho global** — padrão **Win + J** (mude em *Configurações › Atalhos*): copia o texto selecionado
   no app em primeiro plano (simula Ctrl+C e depois devolve o que estava na área de transferência; sem seleção, usa o
   texto da área de transferência) e abre uma janelinha para salvar nas notas de hoje, com duração (`hh:mm`, opcional)
-  e tipo (Normal / Extra / Extra noturno). Enter salva, Shift+Enter quebra linha, Esc cancela. Se a combinação já
+  e tipo (Normal / Extra / Extra noturno; num sábado ou domingo o extra vira automaticamente Extra FDS / Extra noturno FDS,
+  pago a 100%). Enter salva, Shift+Enter quebra linha, Esc cancela. Se a combinação já
   estiver em uso pelo Windows ou por outro app, o app avisa e você escolhe outra. Também dá para definir um atalho
   para mostrar/ocultar a janela.
 - **Painel** (botão ↗ no topo da janela ou *Abrir painel* na bandeja): janela grande e redimensionável com menu
@@ -132,8 +133,8 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   (**Ctrl+N** nova linha, **Ctrl+↑/↓** muda de linha editando), e no *Dia* a linha "Claude Code neste dia · anotado ·
   sem anotação". A nota rápida sugere como duração o tempo do Claude Code de hoje ainda sem anotação.
   Edição direto na tabela (duração aceita `2:30`, `02:30`, `150` minutos ou
-  `1h30`), o tipo alterna com um clique (Normal → Extra → Extra noturno), adicionar e excluir linhas e totais do
-  período (total, Extra, Extra noturno). **Exportar**: mês inteiro ou só os extras, em **PDF** (relatório A4) ou
+  `1h30`), o tipo alterna com um clique (Normal → Extra → Extra noturno; em sábado e domingo vira FDS conforme a data), adicionar e excluir linhas e totais do
+  período (total e um por tipo de extra). **Exportar**: mês inteiro ou só os extras, em **PDF** (relatório A4) ou
   **XLSX** (datas e durações como valores do Excel, cabeçalho fixo e linha de totais com fórmulas).
 - **Sincronização com Google Sheets** (opcional): as notas da Planilha vão e voltam de uma planilha do Google com uma
   aba por mês — veja [Sincronização com Google Sheets](#sincronização-com-google-sheets). Sem internet, as
@@ -196,6 +197,8 @@ planilha — o app não precisa da sua senha do Google.
 | linha **azul** | nota **Normal** |
 | linha **vermelha** (qualquer tom avermelhado) | **Extra** |
 | linha vermelha com `noturno` na coluna E | **Extra noturno** |
+| linha **verde** (qualquer tom esverdeado) | **Extra FDS** (fim de semana, 100%) |
+| linha verde com `noturno` na coluna E | **Extra noturno FDS** |
 | A — Data (linhas normais sem data herdam a data da linha de cima) | Data |
 | C — Projeto | Grupo (sem grupo, usa o projeto já preenchido na linha modelo) |
 | D — Nome da task | Anotação |

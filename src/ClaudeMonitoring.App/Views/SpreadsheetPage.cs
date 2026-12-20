@@ -23,9 +23,9 @@ public sealed partial class SpreadsheetPage : UserControl
     private static readonly CultureInfo PtBr = CultureInfo.GetCultureInfo("pt-BR");
     private static readonly GridLength[] Columns =
     [
-        new(22), new(104), new(120), new(1, GridUnitType.Star), new(78), new(124), new(32), new(36),
+        new(22), new(104), new(120), new(1, GridUnitType.Star), new(78), new(160), new(32), new(36),
     ];
-    private static readonly string[] TypeOptions = ["Todos os tipos", "Normal", "Extra", "Extra noturno"];
+    private static readonly string[] TypeOptions = ["Todos os tipos", "Normal", "Extra", "Extra noturno", "Extra FDS", "Extra noturno FDS"];
     private const string AllProjects = "Todos os projetos";
 
     private readonly NotesStore _store;
@@ -514,6 +514,8 @@ public sealed partial class SpreadsheetPage : UserControl
         _totals.Children.Add(TotalChip("Total", t.TotalMinutes, Theme.Get<Brush>("ControlFillBrush"), Theme.TextPrimary));
         _totals.Children.Add(TotalChip("Extra", t.ExtraMinutes, Theme.AccentSoft, Theme.Get<Brush>("AccentTextBrush")));
         _totals.Children.Add(TotalChip("Extra noturno", t.NightMinutes, Theme.Get<Brush>("NightSoftBrush"), Theme.Get<Brush>("NightBrush")));
+        _totals.Children.Add(TotalChip("Extra FDS", t.WeekendMinutes, Theme.AccentSoft, Theme.Get<Brush>("AccentTextBrush")));
+        _totals.Children.Add(TotalChip("Extra noturno FDS", t.WeekendNightMinutes, Theme.Get<Brush>("NightSoftBrush"), Theme.Get<Brush>("NightBrush")));
         if (_status.Text.Length == 0 || _status.Tag is null)
         {
             var noun = (_filter.IsEmpty ? _shown.Count : _all.Count) == 1 ? "anotação" : "anotações";
@@ -666,8 +668,8 @@ public sealed partial class SpreadsheetPage : UserControl
     {
         var (bg, fg, glyph) = line.Extra switch
         {
-            ExtraType.Extra => (Theme.AccentSoft, Theme.Get<Brush>("AccentTextBrush"), "\uE823"),
-            ExtraType.ExtraNoturno => (Theme.Get<Brush>("NightSoftBrush"), Theme.Get<Brush>("NightBrush"), "\uE708"),
+            ExtraType.Extra or ExtraType.ExtraFds => (Theme.AccentSoft, Theme.Get<Brush>("AccentTextBrush"), "\uE823"),
+            ExtraType.ExtraNoturno or ExtraType.ExtraNoturnoFds => (Theme.Get<Brush>("NightSoftBrush"), Theme.Get<Brush>("NightBrush"), "\uE708"),
             _ => (Theme.Get<Brush>("ControlFillBrush"), Theme.TextSecondary, (string?)null),
         };
         var chip = Theme.Chip(NoteSheet.ExtraLabel(line.Extra), bg, fg, glyph);

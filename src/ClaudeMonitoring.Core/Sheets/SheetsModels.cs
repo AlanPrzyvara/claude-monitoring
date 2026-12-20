@@ -2,12 +2,14 @@ using System.Text.Json.Serialization;
 
 namespace ClaudeMonitoring.Core.Sheets;
 
-/// <summary>Row types in the sheet: blue = normal, red = extra, red + "noturno" in column E = night extra.</summary>
+/// <summary>Row types in the sheet: blue = normal, red = extra; red + "noturno" / "fds" / "noturno fds" in column E = night / weekend / weekend night extra.</summary>
 public static class SheetRowTypes
 {
     public const string Normal = "normal";
     public const string Extra = "extra";
     public const string ExtraNoturno = "extra_noturno";
+    public const string ExtraFds = "extra_fds";
+    public const string ExtraNoturnoFds = "extra_noturno_fds";
 }
 
 /// <summary>A data row as read by the Apps Script (date already inherited for normal rows without a date).</summary>

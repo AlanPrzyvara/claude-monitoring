@@ -482,8 +482,8 @@ public sealed partial class NotesView : UserControl
 
     internal static Brush ExtraChipBrush(ExtraType t) => t switch
     {
-        ExtraType.Extra => Theme.AccentSoft,
-        ExtraType.ExtraNoturno => Theme.Get<Brush>("NightSoftBrush"),
+        ExtraType.Extra or ExtraType.ExtraFds => Theme.AccentSoft,
+        ExtraType.ExtraNoturno or ExtraType.ExtraNoturnoFds => Theme.Get<Brush>("NightSoftBrush"),
         _ => Theme.Get<Brush>("ControlFillBrush"),
     };
 

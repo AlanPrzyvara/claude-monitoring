@@ -35,7 +35,7 @@ public sealed partial class SheetsPage : UserControl
         _statusDetail.TextWrapping = TextWrapping.Wrap;
         var root = new StackPanel { Spacing = 12 };
         root.Children.Add(AccountsWindow.Note("Sincroniza as notas da Planilha com a sua planilha do Google Sheets, nos dois sentidos. " +
-                                              "Linhas azuis = notas normais, vermelhas = extras, \"noturno\" na coluna E = extra noturno."));
+                                              "Linhas azuis = notas normais, vermelhas = extras, verdes = extras de fim de semana (100%); \"noturno\" na coluna E = extra noturno."));
         if (_sheets is null)
         {
             root.Children.Add(AccountsWindow.Note("Indisponível: o banco de dados de notas não abriu (veja app.log)."));

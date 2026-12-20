@@ -67,8 +67,9 @@ public class NoteSheetTests
     [Fact]
     public void TotalsSplitExtras()
     {
-        var t = NoteSheet.Totals([L("d", "a", 60), L("d", "b", 30, ExtraType.Extra), L("d", "c", 45, ExtraType.ExtraNoturno), L("d", "d", null, ExtraType.Extra)]);
-        Assert.Equal(new NoteTotals(135, 30, 45), t);
+        var t = NoteSheet.Totals([L("d", "a", 60), L("d", "b", 30, ExtraType.Extra), L("d", "c", 45, ExtraType.ExtraNoturno), L("d", "d", null, ExtraType.Extra),
+                                  L("d", "e", 20, ExtraType.ExtraFds), L("d", "f", 15, ExtraType.ExtraNoturnoFds)]);
+        Assert.Equal(new NoteTotals(170, 30, 45, 20, 15), t);
     }
 
     [Fact]
@@ -84,6 +85,27 @@ public class NoteSheetTests
         Assert.Equal(ExtraType.Extra, NoteSheet.Next(ExtraType.Normal));
         Assert.Equal(ExtraType.ExtraNoturno, NoteSheet.Next(ExtraType.Extra));
         Assert.Equal(ExtraType.Normal, NoteSheet.Next(ExtraType.ExtraNoturno));
+        Assert.Equal(ExtraType.ExtraNoturno, NoteSheet.Next(ExtraType.ExtraFds));
+        Assert.Equal(ExtraType.Normal, NoteSheet.Next(ExtraType.ExtraNoturnoFds));
+    }
+
+    [Fact]
+    public void WeekendExtrasFollowTheDate()
+    {
+        // 2026-12-04 Friday, 05 Saturday, 06 Sunday, 07 Monday
+        Assert.Equal(ExtraType.ExtraFds, L("2026-12-05", "a", 60, ExtraType.Extra).Extra);
+        Assert.Equal(ExtraType.ExtraNoturnoFds, L("2026-12-06", "a", 60, ExtraType.ExtraNoturno).Extra);
+        Assert.Equal(ExtraType.Extra, L("2026-12-04", "a", 60, ExtraType.ExtraFds).Extra);
+        Assert.Equal(ExtraType.ExtraNoturno, L("2026-12-07", "a", 60, ExtraType.ExtraNoturnoFds).Extra);
+        Assert.Equal(ExtraType.Normal, L("2026-12-05", "a", 60).Extra);
+        var moved = L("2026-12-04", "a", 60, ExtraType.Extra);
+        moved.Date = "2026-12-05";
+        Assert.Equal(ExtraType.ExtraFds, moved.Extra);
+        // cycling on a weekend still reaches Normal
+        var cycle = L("2026-12-05", "a", 60);
+        var seen = new List<ExtraType>();
+        for (var i = 0; i < 3; i++) { cycle.Extra = NoteSheet.Next(cycle.Extra); seen.Add(cycle.Extra); }
+        Assert.Equal([ExtraType.ExtraFds, ExtraType.ExtraNoturnoFds, ExtraType.Normal], seen);
     }
 
     [Fact]

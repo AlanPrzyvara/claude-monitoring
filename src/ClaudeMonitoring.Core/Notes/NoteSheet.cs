@@ -53,7 +53,7 @@ public static partial class NoteDurations
         minutes is { } m ? $"{m / 60:00}:{m % 60:00}" : "";
 }
 
-public sealed record NoteTotals(int TotalMinutes, int ExtraMinutes, int NightMinutes);
+public sealed record NoteTotals(int TotalMinutes, int ExtraMinutes, int NightMinutes, int WeekendMinutes = 0, int WeekendNightMinutes = 0);
 
 /// <summary>Rows and totals of the notes spreadsheet.</summary>
 public static class NoteSheet
@@ -64,15 +64,39 @@ public static class NoteSheet
     {
         ExtraType.Extra => "Extra",
         ExtraType.ExtraNoturno => "Extra noturno",
+        ExtraType.ExtraFds => "Extra FDS",
+        ExtraType.ExtraNoturnoFds => "Extra noturno FDS",
         _ => "Normal",
     };
+
+    /// <summary>Night types (FDS or not) share the indigo / moon look; the others the accent one.</summary>
+    public static bool IsNight(ExtraType t) => t is ExtraType.ExtraNoturno or ExtraType.ExtraNoturnoFds;
+
+    /// <summary>Label and minutes of each total row (Total, then one per extra type), for the exports and the totals bar.</summary>
+    public static (string Label, ExtraType? Type, int Minutes)[] TotalRows(NoteTotals t) =>
+    [
+        ("Total", null, t.TotalMinutes),
+        ("Total Extra", ExtraType.Extra, t.ExtraMinutes),
+        ("Total Extra noturno", ExtraType.ExtraNoturno, t.NightMinutes),
+        ("Total Extra FDS", ExtraType.ExtraFds, t.WeekendMinutes),
+        ("Total Extra noturno FDS", ExtraType.ExtraNoturnoFds, t.WeekendNightMinutes),
+    ];
 
     public static ExtraType Next(ExtraType t) => t switch
     {
         ExtraType.Normal => ExtraType.Extra,
-        ExtraType.Extra => ExtraType.ExtraNoturno,
+        ExtraType.Extra or ExtraType.ExtraFds => ExtraType.ExtraNoturno,
         _ => ExtraType.Normal,
     };
+
+    /// <summary>The type as it applies on <paramref name="day"/> ("yyyy-MM-dd"): weekend extras are FDS, weekday ones are not.</summary>
+    public static ExtraType ForDate(ExtraType t, string day)
+    {
+        if (t == ExtraType.Normal || !DateTime.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)) return t;
+        var weekend = d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+        var night = IsNight(t);
+        return weekend ? (night ? ExtraType.ExtraNoturnoFds : ExtraType.ExtraFds) : (night ? ExtraType.ExtraNoturno : ExtraType.Extra);
+    }
 
     /// <summary>Checklist items and free notes with text (group titles become the "Grupo" column).</summary>
     public static List<NoteLine> Rows(IEnumerable<NoteLine> entries, bool onlyExtras = false) => entries
@@ -83,15 +107,20 @@ public static class NoteSheet
 
     public static NoteTotals Totals(IEnumerable<NoteLine> rows)
     {
-        int total = 0, extra = 0, night = 0;
+        int total = 0, extra = 0, night = 0, weekend = 0, weekendNight = 0;
         foreach (var r in rows)
         {
             var m = r.DurationMinutes ?? 0;
             total += m;
-            if (r.Extra == ExtraType.Extra) extra += m;
-            else if (r.Extra == ExtraType.ExtraNoturno) night += m;
+            switch (r.Extra)
+            {
+                case ExtraType.Extra: extra += m; break;
+                case ExtraType.ExtraNoturno: night += m; break;
+                case ExtraType.ExtraFds: weekend += m; break;
+                case ExtraType.ExtraNoturnoFds: weekendNight += m; break;
+            }
         }
-        return new NoteTotals(total, extra, night);
+        return new NoteTotals(total, extra, night, weekend, weekendNight);
     }
 
     public static (DateTime From, DateTime ToExclusive) Month(int year, int month)
