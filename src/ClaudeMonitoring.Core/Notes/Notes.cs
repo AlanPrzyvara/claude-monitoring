@@ -133,6 +133,16 @@ public static class NotesLogic
         line.Date = DayKey(new DateTime(d.Year, d.Month, 1).AddMonths(1));
     }
 
+    /// <summary>Undoes <see cref="CarryOver"/>: back to the "dd/mm/aaaa" day at the start of the text, without it. False when there is none.</summary>
+    public static bool ReturnToRealDay(NoteLine line)
+    {
+        if (RealDay(line.Text) is not { } day) return false;
+        var rest = DisplayText(line.Text)[10..].TrimStart();
+        line.Text = Classify(line.Text) == NoteLineKind.Note ? "- " + rest : rest;
+        line.Date = day;
+        return true;
+    }
+
     /// <summary>
     /// On a new day: snapshot the previous day (only if it was edited) and drop checked items.
     /// Returns the (possibly new) live document and the snapshot to store, if any.
@@ -321,6 +331,31 @@ public sealed class NotesStore(Database db)
             NotesLogic.CarryOver(l);
             Save(l, source);
         }
+    }, source);
+
+    /// <summary>Spreadsheet "devolver à data real": <see cref="NotesLogic.ReturnToRealDay"/> on each line; returns how many moved.</summary>
+    public int ReturnToRealDay(IEnumerable<NoteLine> lines, object? source = null)
+    {
+        var moved = 0;
+        Batch(() =>
+        {
+            foreach (var l in lines)
+            {
+                if (!NotesLogic.ReturnToRealDay(l)) continue;
+                Save(l, source);
+                moved++;
+            }
+        }, source);
+        return moved;
+    }
+
+    /// <summary>
+    /// Undo of a spreadsheet action: stores the copies taken before it. Copies of deleted entries come back as new
+    /// entries (id 0); the others overwrite their entry.
+    /// </summary>
+    public void Restore(IEnumerable<NoteLine> copies, object? source = null) => Batch(() =>
+    {
+        foreach (var c in copies) Save(c, source);
     }, source);
 
     /// <summary>Appends a note to today's checklist (quick note).</summary>

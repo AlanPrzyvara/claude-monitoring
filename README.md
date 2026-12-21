@@ -141,7 +141,9 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   Apenas extras do mês* mostra uma caixa em cada extra, já marcadas até o limite, e exporta só as marcadas. As extras
   do mês que ficaram fora da última exportação aparecem em **amarelo**. **Enviar selecionadas para o próximo mês**
   leva as notas para o dia 01 do mês seguinte com a data real no começo do texto (`27/12/2026 [ONBOARDING] …`); é essa
-  data que decide se o extra é de fim de semana, então o tipo não muda.
+  data que decide se o extra é de fim de semana, então o tipo não muda. **Devolver à data real** faz o caminho inverso
+  (volta para o dia do começo do texto e tira a data), e **Desfazer** no rodapé desfaz o último envio, devolução ou
+  exclusão de linha.
 - **Sincronização com Google Sheets** (opcional): as notas da Planilha vão e voltam de uma planilha do Google com uma
   aba por mês — veja [Sincronização com Google Sheets](#sincronização-com-google-sheets). Sem internet, as
   alterações ficam guardadas no app ("Sem conexão · 3 alterações aguardando envio") e são enviadas sozinhas quando a

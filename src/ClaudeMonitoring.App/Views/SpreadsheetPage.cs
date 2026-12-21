@@ -81,6 +81,10 @@ public sealed partial class SpreadsheetPage : UserControl
     private readonly TextBlock _selectionText = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly List<Button> _needSelection = [];
 
+    // ---- undo of the last send / return / delete: copies of the rows as they were ----
+    private readonly Button _undo = new() { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+    private List<NoteLine>? _undoCopies;
+
     /// <summary>Text box of the cell being edited (saved before a rebuild / Ctrl+N); null when no cell is in edit mode.</summary>
     private TextBox? _editing;
 
@@ -251,6 +255,7 @@ public sealed partial class SpreadsheetPage : UserControl
         selection.Children.Add(SelectionButton("Exportar PDF", "\uE8A5", true, async () => await ExportAsync(true, false)));
         selection.Children.Add(SelectionButton("Exportar XLSX", "\uE80A", true, async () => await ExportAsync(true, true)));
         selection.Children.Add(SelectionButton("Enviar selecionadas para o próximo mês", "\uE72A", true, SendSelectedAsync));
+        selection.Children.Add(SelectionButton("Devolver à data real", "\uE72B", true, ReturnSelected));
         selection.Children.Add(SelectionButton("Selecionar não exportadas", "\uE762", false, () =>
         {
             _selected = _all.Where(l => l.Extra != ExtraType.Normal && !_exported.Contains(l.Id)).Select(l => l.Id).ToHashSet();
@@ -281,6 +286,14 @@ public sealed partial class SpreadsheetPage : UserControl
         var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
         left.Children.Add(_sync);
         left.Children.Add(_status);
+        var undoContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        undoContent.Children.Add(Theme.Icon("\uE7A7", 12));
+        undoContent.Children.Add(new TextBlock { Text = "Desfazer" });
+        _undo.Content = undoContent;
+        _undo.Style = Theme.Style("SecondaryButtonStyle");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_undo, "Desfazer");
+        _undo.Click += (_, _) => UndoLast();
+        left.Children.Add(_undo);
         footer.Children.Add(left);
         // "Dia": Claude Code time of the day vs the noted durations, above the totals
         var right = new StackPanel { Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
@@ -718,7 +731,10 @@ public sealed partial class SpreadsheetPage : UserControl
             e.Handled = true;
             var preview = line.DisplayText.Length > 60 ? line.DisplayText[..60] + "…" : line.DisplayText;
             if (App.Current is not { } app || !await app.ConfirmAsync(null, "Excluir anotação", $"Excluir \"{preview}\"? Ela some também do checklist.", "Excluir")) return;
+            var copy = line.Clone();
+            copy.Id = 0; // deleted: undo stores it again as a new entry
             _store.Delete(line, this);
+            OfferUndo([copy]);
             Reload();
         };
 
@@ -807,9 +823,11 @@ public sealed partial class SpreadsheetPage : UserControl
         if (!await app.ConfirmAsync(null, "Enviar para o próximo mês",
                 $"Enviar {lines.Count} {noun} ({minutes}) para {first:dd/MM/yyyy}? A data real entra no começo do texto e o tipo de extra é mantido.",
                 "Enviar")) return;
+        var copies = lines.Select(l => l.Clone()).ToList();
         try
         {
             _store.MoveToNextMonth(lines, this);
+            OfferUndo(copies);
             _status.Tag = "ok";
             _status.Text = $"{lines.Count} {noun} {(lines.Count == 1 ? "enviada" : "enviadas")} para {first:dd/MM/yyyy}";
             _status.Foreground = Theme.Success;
@@ -819,6 +837,72 @@ public sealed partial class SpreadsheetPage : UserControl
             Log.Error("move to next month failed", ex);
             _status.Tag = "error";
             _status.Text = "Falha ao enviar: " + ex.Message;
+            _status.Foreground = Theme.Warning;
+        }
+        Reload();
+    }
+
+    /// <summary>Selected notes sent from the previous month (with "dd/mm/aaaa " in front) go back to that day.</summary>
+    private Task ReturnSelected()
+    {
+        FinishEdit();
+        var lines = _all.Where(l => _selected.Contains(l.Id) && NotesLogic.RealDay(l.Text) is not null).ToList();
+        if (lines.Count == 0)
+        {
+            Invalid("Nenhuma das selecionadas tem a data real no começo do texto.");
+            return Task.CompletedTask;
+        }
+        var copies = lines.Select(l => l.Clone()).ToList();
+        try
+        {
+            var n = _store.ReturnToRealDay(lines, this);
+            OfferUndo(copies);
+            _status.Tag = "ok";
+            _status.Text = $"{n} {(n == 1 ? "nota devolvida" : "notas devolvidas")} à data real";
+            _status.Foreground = Theme.Success;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("return to real day failed", ex);
+            _status.Tag = "error";
+            _status.Text = "Falha ao devolver: " + ex.Message;
+            _status.Foreground = Theme.Warning;
+        }
+        Reload();
+        return Task.CompletedTask;
+    }
+
+    private void OfferUndo(List<NoteLine> copies)
+    {
+        _undoCopies = copies;
+        _undo.Visibility = Visibility.Visible;
+    }
+
+    /// <summary>Another edit after the action: undoing it would overwrite that edit.</summary>
+    private void ClearUndo()
+    {
+        _undoCopies = null;
+        _undo.Visibility = Visibility.Collapsed;
+    }
+
+    private void UndoLast()
+    {
+        FinishEdit();
+        var copies = _undoCopies;
+        ClearUndo();
+        if (copies is null) return;
+        try
+        {
+            _store.Restore(copies, this);
+            _status.Tag = "ok";
+            _status.Text = "Ação desfeita";
+            _status.Foreground = Theme.Success;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("undo failed", ex);
+            _status.Tag = "error";
+            _status.Text = "Falha ao desfazer: " + ex.Message;
             _status.Foreground = Theme.Warning;
         }
         Reload();
@@ -1032,6 +1116,7 @@ public sealed partial class SpreadsheetPage : UserControl
 
     private void Commit(NoteLine line, bool reload = false)
     {
+        ClearUndo();
         try
         {
             _store.Save(line, this);
@@ -1046,6 +1131,7 @@ public sealed partial class SpreadsheetPage : UserControl
     private void AddRow()
     {
         FinishEdit();
+        ClearUndo();
         var today = DateTime.Today;
         // today → also in the checklist; another day (or month) → a sheet-only entry on the day shown
         var showsToday = _monthMode ? today.Year == _month.Year && today.Month == _month.Month : _day == today;
@@ -1067,6 +1153,7 @@ public sealed partial class SpreadsheetPage : UserControl
     private void DuplicateRow(NoteLine line)
     {
         FinishEdit();
+        ClearUndo();
         NoteLine copy;
         try
         {

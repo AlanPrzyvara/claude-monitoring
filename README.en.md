@@ -150,7 +150,9 @@ in the Start Menu and on the Desktop, and it already bundles .NET and the Window
   do mês* shows a box on each extra, ticked up to the limit, and exports only the ticked ones. The month's extras left
   out of the last export are shown in **yellow**. **Enviar selecionadas para o próximo mês** (send to next month)
   moves the notes to day 01 of the next month with the real date at the start of the text (`27/12/2026 [ONBOARDING] …`);
-  that date decides whether the extra is a weekend one, so the type does not change.
+  that date decides whether the extra is a weekend one, so the type does not change. **Devolver à data real** (return
+  to the real date) does the opposite (back to the day at the start of the text, date removed), and **Desfazer** (undo)
+  in the footer undoes the last send, return or row deletion.
 - **Google Sheets sync** (optional): notes from the Spreadsheet go to and come back from a Google spreadsheet with one
   tab per month — see [Google Sheets sync](#google-sheets-sync). Without internet, changes are kept in the app
   ("Sem conexão · 3 alterações aguardando envio" — offline, 3 changes waiting to be sent) and are sent automatically

@@ -198,6 +198,41 @@ public class NoteSheetTests
     }
 
     [Fact]
+    public void ReturnToRealDayUndoesCarryOver()
+    {
+        using var db = new Database(":memory:");
+        var store = new NotesStore(db);
+        var a = L("2026-12-27", "- a", 60, ExtraType.Extra);
+        var b = L("2026-12-28", "[ONB] b", 60, ExtraType.ExtraNoturno);
+        var c = L("2027-01-05", "c", 60, ExtraType.Extra); // no prefix: stays
+        foreach (var l in new[] { a, b, c }) store.Save(l);
+        store.MoveToNextMonth([a, b]);
+        Assert.Equal(2, store.ReturnToRealDay(store.Range(new DateTime(2027, 1, 1), new DateTime(2027, 2, 1))));
+        var dec = store.Range(new DateTime(2026, 12, 1), new DateTime(2027, 1, 1));
+        Assert.Equal([("2026-12-27", "- a", ExtraType.ExtraFds), ("2026-12-28", "[ONB] b", ExtraType.ExtraNoturno)],
+            dec.Select(l => (l.Date, l.Text, l.Extra)));
+        Assert.Equal("2027-01-05", Assert.Single(store.Range(new DateTime(2027, 1, 1), new DateTime(2027, 2, 1))).Date);
+    }
+
+    [Fact]
+    public void RestorePutsBackMovedAndDeletedNotes()
+    {
+        using var db = new Database(":memory:");
+        var store = new NotesStore(db);
+        var a = L("2026-12-27", "a", 60, ExtraType.Extra);
+        var b = L("2026-12-28", "b", 30);
+        store.Save(a);
+        store.Save(b);
+        var before = new[] { a.Clone(), b.Clone() };
+        store.MoveToNextMonth([a]);
+        store.Delete(b);
+        before[1].Id = 0; // deleted: comes back as a new entry
+        store.Restore(before);
+        Assert.Equal([("2026-12-27", "a"), ("2026-12-28", "b")],
+            store.Range(new DateTime(2026, 12, 1), new DateTime(2027, 2, 1)).Select(l => (l.Date, l.Text)));
+    }
+
+    [Fact]
     public void FileNamesAndTitles()
     {
         Assert.Equal("notas-2026-11.xlsx", NoteSheet.FileName(2026, 11, false, "xlsx"));
