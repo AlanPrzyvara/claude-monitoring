@@ -67,6 +67,9 @@ public sealed class AppSettings
     public Sheets.SheetsSettings Sheets { get; set; } = new();
     public Storage.BackupSettings Backup { get; set; } = new();
 
+    /// <summary>Overtime the company accepts per month (all extra types), pre-selected when exporting extras; 0 = no limit.</summary>
+    public int ExtraLimitMinutes { get; set; } = 40 * 60;
+
     /// <summary>Dashboard window bounds (physical pixels), null = default.</summary>
     public int[]? DashboardBounds { get; set; }
 
@@ -83,6 +86,7 @@ public sealed class AppSettings
 
     public void Normalize()
     {
+        ExtraLimitMinutes = Math.Clamp(ExtraLimitMinutes, 0, Notes.NoteDurations.MaxMinutes);
         Zoom = Math.Clamp(double.IsFinite(Zoom) ? Zoom : 1, MinZoom, MaxZoom);
         if (WindowPlacement is { IsValid: false }) WindowPlacement = null; // falls back to WindowX/WindowY
         Appearance ??= new AppearanceSettings();

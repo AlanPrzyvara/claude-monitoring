@@ -463,7 +463,7 @@ public sealed class DatabaseFileTests : IDisposable
         using (new Database(_path))
         {
         }
-        Assert.Equal([5L], Query("PRAGMA user_version", r => r.GetInt64(0)));
+        Assert.Equal([6L], Query("PRAGMA user_version", r => r.GetInt64(0)));
         var indexes = Query("SELECT name FROM sqlite_master WHERE type='index'", r => r.GetString(0));
         Assert.Contains("ix_usage_samples_ts", indexes);
         Assert.Contains("ix_intervals_end", indexes);

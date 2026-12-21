@@ -105,6 +105,24 @@ public static class NoteSheet
         .OrderBy(e => e.Date, StringComparer.Ordinal).ThenBy(e => e.Order).ThenBy(e => e.Id)
         .ToList();
 
+    /// <summary>
+    /// Ids of the extras to export within the monthly limit: in sheet order, each whole note that still fits (bigger
+    /// ones are skipped, smaller ones after them still go). Notes without a duration are left out. Limit 0 = no limit.
+    /// </summary>
+    public static HashSet<long> PreSelect(IEnumerable<NoteLine> rows, int limitMinutes)
+    {
+        var selected = new HashSet<long>();
+        var left = limitMinutes;
+        foreach (var r in rows)
+        {
+            if (r.Extra == ExtraType.Normal || r.DurationMinutes is not (> 0 and var m)) continue;
+            if (limitMinutes > 0 && m > left) continue;
+            left -= m;
+            selected.Add(r.Id);
+        }
+        return selected;
+    }
+
     public static NoteTotals Totals(IEnumerable<NoteLine> rows)
     {
         int total = 0, extra = 0, night = 0, weekend = 0, weekendNight = 0;
@@ -151,6 +169,7 @@ public static class NoteSheet
         return rows.Where(r =>
         {
             if (filter.Extra is { } x && r.Extra != x) return false;
+            if (filter.OnlyExtras && r.Extra == ExtraType.Normal) return false;
             if (project is not null && !string.Equals(Fold(r.Group ?? ""), Fold(project), StringComparison.Ordinal)) return false;
             if (terms.Length == 0) return true;
             var hay = Fold(r.DisplayText) + "\n" + Fold(r.Group ?? "");
@@ -213,12 +232,12 @@ public static class NoteSheet
     }
 }
 
-/// <summary>Spreadsheet filter: free text, type (null = all) and project/group (null = all).</summary>
-public sealed record NoteFilter(string? Search = null, ExtraType? Extra = null, string? Project = null)
+/// <summary>Spreadsheet filter: free text, type (null = all; <paramref name="OnlyExtras"/> = every extra type) and project/group (null = all).</summary>
+public sealed record NoteFilter(string? Search = null, ExtraType? Extra = null, string? Project = null, bool OnlyExtras = false)
 {
     public static NoteFilter None { get; } = new();
 
-    public bool IsEmpty => string.IsNullOrWhiteSpace(Search) && Extra is null && string.IsNullOrWhiteSpace(Project);
+    public bool IsEmpty => string.IsNullOrWhiteSpace(Search) && Extra is null && !OnlyExtras && string.IsNullOrWhiteSpace(Project);
 }
 
 /// <summary>Non-editable subtotal row above a day's rows in the month view.</summary>

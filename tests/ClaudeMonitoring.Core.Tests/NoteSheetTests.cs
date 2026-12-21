@@ -109,6 +109,95 @@ public class NoteSheetTests
     }
 
     [Fact]
+    public void RealDatePrefix()
+    {
+        Assert.Equal("2026-12-27", NotesLogic.RealDay("- 27/12/2026 x"));
+        Assert.Equal("2026-12-27", NotesLogic.RealDay("27/12/2026[ONBOARDING] Teste"));
+        Assert.Null(NotesLogic.RealDay("x"));
+        Assert.Null(NotesLogic.RealDay("31/02/2026 x"));
+        Assert.Null(NotesLogic.RealDay("27/12/20261 x"));
+        Assert.Equal("- 27/12/2026 nota", NotesLogic.WithRealDate("- nota", "2026-12-27"));
+        Assert.Equal("27/12/2026 nota", NotesLogic.WithRealDate("nota", "2026-12-27"));
+        Assert.Equal("- 01/12/2026 nota", NotesLogic.WithRealDate("- 01/12/2026 nota", "2026-12-27"));
+    }
+
+    [Fact]
+    public void CarryOverKeepsTheRealDayType()
+    {
+        // 2026-12-26 is a Saturday, 2027-01-01 a Friday
+        var l = L("2026-12-26", "[ONBOARDING] Teste", 60, ExtraType.Extra);
+        NotesLogic.CarryOver(l);
+        Assert.Equal(("2027-01-01", "26/12/2026 [ONBOARDING] Teste", ExtraType.ExtraFds), (l.Date, l.Text, l.Extra));
+        NotesLogic.CarryOver(l);
+        Assert.Equal(("2027-02-01", "26/12/2026 [ONBOARDING] Teste", ExtraType.ExtraFds), (l.Date, l.Text, l.Extra));
+        // without a prefix the row date decides (2027-05-01 is a Saturday); with one, the real day (Monday 28/12)
+        var night = L("2026-12-28", "- noite", 30, ExtraType.ExtraNoturno);
+        night.Date = "2027-05-01";
+        Assert.Equal(ExtraType.ExtraNoturnoFds, night.Extra);
+        night.Date = "2026-12-28";
+        NotesLogic.CarryOver(night);
+        Assert.Equal(("- 28/12/2026 noite", ExtraType.ExtraNoturno), (night.Text, night.Extra));
+    }
+
+    [Fact]
+    public void FilterOnlyExtras()
+    {
+        var rows = new[] { L("2026-12-01", "a"), L("2026-12-01", "b", 60, ExtraType.Extra), L("2026-12-05", "c", 60, ExtraType.ExtraNoturno) };
+        var f = new NoteFilter(OnlyExtras: true);
+        Assert.False(f.IsEmpty);
+        Assert.Equal(["b", "c"], NoteSheet.Filter(rows, f).Select(r => r.Text));
+    }
+
+    [Fact]
+    public void PreSelectFillsUpToTheLimit()
+    {
+        var rows = new[]
+        {
+            L("2026-12-01", "a", 20 * 60, ExtraType.Extra), L("2026-12-02", "n"), L("2026-12-03", "b", 15 * 60, ExtraType.ExtraNoturno),
+            L("2026-12-05", "c", 10 * 60, ExtraType.Extra), L("2026-12-06", "d", 4 * 60, ExtraType.Extra), L("2026-12-07", "e", null, ExtraType.Extra),
+            L("2026-12-08", "f", 600), // normal, never selected
+        };
+        for (var i = 0; i < rows.Length; i++) rows[i].Id = i + 1;
+        Assert.Equal([1L, 3, 5], NoteSheet.PreSelect(rows, 40 * 60).Order());
+        Assert.Equal([1L, 3, 4, 5], NoteSheet.PreSelect(rows, 0).Order());
+    }
+
+    [Fact]
+    public void ExtrasExportIsReplacedPerMonth()
+    {
+        using var db = new Database(":memory:");
+        var store = new NotesStore(db);
+        var notes = Enumerable.Range(0, 3).Select(i => L("2026-12-0" + (i + 1), "n" + i, 60, ExtraType.Extra)).ToList();
+        foreach (var n in notes) store.Save(n);
+        db.SaveExtrasExport("2026-12", [notes[0].Id, notes[1].Id]);
+        db.SaveExtrasExport("2027-01", [notes[0].Id]);
+        db.SaveExtrasExport("2026-12", [notes[2].Id]);
+        Assert.Equal([notes[2].Id], db.LoadExtrasExport("2026-12"));
+        Assert.Equal([notes[0].Id], db.LoadExtrasExport("2027-01"));
+        store.Delete(notes[2]);
+        Assert.Empty(db.LoadExtrasExport("2026-12"));
+        Assert.Empty(db.LoadExtrasExport("2025-01"));
+    }
+
+    [Fact]
+    public void MoveToNextMonthSavesEveryLine()
+    {
+        using var db = new Database(":memory:");
+        var store = new NotesStore(db);
+        var a = L("2026-12-27", "- a", 60, ExtraType.Extra);
+        var b = L("2026-12-28", "b", 60, ExtraType.ExtraNoturno);
+        store.Save(a);
+        store.Save(b);
+        var raised = 0;
+        store.Changed += _ => raised++;
+        store.MoveToNextMonth([a, b]);
+        Assert.Equal(1, raised);
+        var jan = store.Range(new DateTime(2027, 1, 1), new DateTime(2027, 2, 1));
+        Assert.Equal(["- 27/12/2026 a", "28/12/2026 b"], jan.Select(l => l.Text));
+        Assert.Equal([ExtraType.ExtraFds, ExtraType.ExtraNoturno], jan.Select(l => l.Extra));
+    }
+
+    [Fact]
     public void FileNamesAndTitles()
     {
         Assert.Equal("notas-2026-11.xlsx", NoteSheet.FileName(2026, 11, false, "xlsx"));

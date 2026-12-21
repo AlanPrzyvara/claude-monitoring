@@ -1,10 +1,11 @@
 using ClaudeMonitoring.App.Services;
+using ClaudeMonitoring.Core.Notes;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
 namespace ClaudeMonitoring.App.Views;
 
-/// <summary>"Geral" section of the settings window: start with Windows and notifications.</summary>
+/// <summary>"Geral" section of the settings window: start with Windows, notifications, floating window and the overtime limit.</summary>
 public sealed partial class GeneralPage : UserControl
 {
     private readonly App _app;
@@ -33,6 +34,7 @@ public sealed partial class GeneralPage : UserControl
         root.Children.Add(Theme.Card(notes, new Thickness(16, 14, 16, 16)));
 
         AddFloatingWindowSection(root);
+        AddExtraLimitSection(root);
 
         _autostart.Toggled += (_, _) =>
         {
@@ -71,6 +73,48 @@ public sealed partial class GeneralPage : UserControl
             _app.Settings.HideInFullscreen = toggle.IsOn;
             _app.FullscreenSettingChanged();
         };
+    }
+
+    // ---------- overtime limit ----------
+
+    private readonly TextBox _extraLimit = new() { Width = 96, PlaceholderText = "sem limite", TextAlignment = TextAlignment.Right };
+
+    private void AddExtraLimitSection(StackPanel root)
+    {
+        root.Children.Add(AccountsWindow.Header("Horas extras"));
+        var g = new Grid { ColumnSpacing = 12 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var text = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        text.Children.Add(Theme.Text("Limite de horas extras por mês", "BodyStrongTextStyle"));
+        var c = Theme.Text("Soma de todos os tipos de extra. Em Planilha › Exportar › Apenas extras do mês, as notas já vêm marcadas até esse limite. Vazio = sem limite.", "CaptionTextStyle");
+        c.TextWrapping = TextWrapping.Wrap;
+        text.Children.Add(c);
+        g.Children.Add(text);
+        _extraLimit.VerticalAlignment = VerticalAlignment.Center;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_extraLimit, "Limite de horas extras por mês");
+        Grid.SetColumn(_extraLimit, 1);
+        g.Children.Add(_extraLimit);
+        root.Children.Add(Theme.Card(g, new Thickness(16, 14, 16, 16)));
+        _extraLimit.Text = NoteDurations.Format(_app.Settings.ExtraLimitMinutes is > 0 and var m ? m : null);
+        _extraLimit.LostFocus += (_, _) => SaveExtraLimit();
+        _extraLimit.KeyDown += (_, e) =>
+        {
+            if (e.Key != Windows.System.VirtualKey.Enter) return;
+            e.Handled = true;
+            SaveExtraLimit();
+        };
+    }
+
+    /// <summary>"40:00", "40h", "2400" → minutes; an invalid text goes back to the stored value.</summary>
+    private void SaveExtraLimit()
+    {
+        if (NoteDurations.TryParse(_extraLimit.Text, out var m))
+        {
+            _app.Settings.ExtraLimitMinutes = m ?? 0;
+            _app.SaveSettings();
+        }
+        _extraLimit.Text = NoteDurations.Format(_app.Settings.ExtraLimitMinutes is > 0 and var v ? v : null);
     }
 
     internal static ToggleSwitch NewSwitch() => new() { OnContent = "Ligado", OffContent = "Desligado", MinWidth = 0 };

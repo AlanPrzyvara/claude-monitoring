@@ -25,7 +25,8 @@ public sealed partial class SpreadsheetPage : UserControl
     [
         new(22), new(104), new(120), new(1, GridUnitType.Star), new(78), new(160), new(32), new(36),
     ];
-    private static readonly string[] TypeOptions = ["Todos os tipos", "Normal", "Extra", "Extra noturno", "Extra FDS", "Extra noturno FDS"];
+    // index 1 = every extra type; from 2 on, (ExtraType)(index - 2)
+    private static readonly string[] TypeOptions = ["Todos os tipos", "Extras (todos os tipos)", "Normal", "Extra", "Extra noturno", "Extra FDS", "Extra noturno FDS"];
     private const string AllProjects = "Todos os projetos";
 
     private readonly NotesStore _store;
@@ -62,13 +63,23 @@ public sealed partial class SpreadsheetPage : UserControl
         MaxWidth = 380,
         VerticalAlignment = VerticalAlignment.Center,
     };
-    private readonly ComboBox _typeFilter = FilterBox(148);
+    private readonly ComboBox _typeFilter = FilterBox(196);
     private readonly ComboBox _projectFilter = FilterBox(184);
     private readonly Button _clearFilters = Theme.IconButton("", "Limpar filtros", 11);
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _searchTimer;
     private NoteFilter _filter = NoteFilter.None;
     private List<string> _projectNames = [];
     private bool _settingFilters;
+
+    // ---- "Apenas extras do mês": selection mode (boxes pre-ticked up to the monthly limit) ----
+    private bool _selecting;
+    private DateTime _selectionMonth;
+    private HashSet<long> _selected = [];
+    /// <summary>Ids in the last extras export of the month shown (extras not in it are yellow); empty = never exported.</summary>
+    private HashSet<long> _exported = [];
+    private readonly Border _selectionBar;
+    private readonly TextBlock _selectionText = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly List<Button> _needSelection = [];
 
     /// <summary>Text box of the cell being edited (saved before a rebuild / Ctrl+N); null when no cell is in edit mode.</summary>
     private TextBox? _editing;
@@ -92,6 +103,7 @@ public sealed partial class SpreadsheetPage : UserControl
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         // ---- toolbar ----
@@ -137,16 +149,15 @@ public sealed partial class SpreadsheetPage : UserControl
         exportContent.Children.Add(Theme.Icon("\uE896", 12));
         exportContent.Children.Add(new TextBlock { Text = "Exportar" });
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
-        foreach (var (label, extras, xlsx) in new[]
-                 {
-                     ("Mês inteiro (PDF)", false, false), ("Mês inteiro (XLSX)", false, true),
-                     ("Apenas extras do mês (PDF)", true, false), ("Apenas extras do mês (XLSX)", true, true),
-                 })
+        foreach (var (label, xlsx) in new[] { ("Mês inteiro (PDF)", false), ("Mês inteiro (XLSX)", true) })
         {
             var item = new MenuFlyoutItem { Text = label, Icon = new FontIcon { Glyph = xlsx ? "\uE80A" : "\uE8A5" } };
-            item.Click += async (_, _) => await ExportAsync(extras, xlsx);
+            item.Click += async (_, _) => await ExportAsync(false, xlsx);
             menu.Items.Add(item);
         }
+        var extrasItem = new MenuFlyoutItem { Text = "Apenas extras do mês…", Icon = new FontIcon { Glyph = "\uE73A" } };
+        extrasItem.Click += (_, _) => EnterSelection();
+        menu.Items.Add(extrasItem);
         var export = new DropDownButton { Content = exportContent, Flyout = menu, CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 5, 10, 6) };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(export, "Exportar");
         Grid.SetColumn(export, 4);
@@ -232,6 +243,37 @@ public sealed partial class SpreadsheetPage : UserControl
         Grid.SetRow(tableCard, 2);
         root.Children.Add(tableCard);
 
+        // ---- selection bar ("Apenas extras do mês") ----
+        _selectionText.Style = Theme.Style("BodyStrongTextStyle");
+        var selection = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        selection.Children.Add(_selectionText);
+        selection.Children.Add(new Border { Width = 8 });
+        selection.Children.Add(SelectionButton("Exportar PDF", "\uE8A5", true, async () => await ExportAsync(true, false)));
+        selection.Children.Add(SelectionButton("Exportar XLSX", "\uE80A", true, async () => await ExportAsync(true, true)));
+        selection.Children.Add(SelectionButton("Enviar selecionadas para o próximo mês", "\uE72A", true, SendSelectedAsync));
+        selection.Children.Add(SelectionButton("Selecionar não exportadas", "\uE762", false, () =>
+        {
+            _selected = _all.Where(l => l.Extra != ExtraType.Normal && !_exported.Contains(l.Id)).Select(l => l.Id).ToHashSet();
+            ApplyFilter();
+            return Task.CompletedTask;
+        }));
+        selection.Children.Add(SelectionButton("Cancelar", null, false, () =>
+        {
+            _selecting = false;
+            ApplyFilter();
+            return Task.CompletedTask;
+        }));
+        _selectionBar = Theme.Card(new ScrollViewer
+        {
+            Content = selection,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollMode = ScrollMode.Disabled,
+        }, new Thickness(12, 8, 12, 8));
+        _selectionBar.Visibility = Visibility.Collapsed;
+        Grid.SetRow(_selectionBar, 3);
+        root.Children.Add(_selectionBar);
+
         // ---- footer ----
         var footer = new Grid { ColumnSpacing = 12 };
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -246,7 +288,7 @@ public sealed partial class SpreadsheetPage : UserControl
         right.Children.Add(_totals);
         Grid.SetColumn(right, 1);
         footer.Children.Add(right);
-        Grid.SetRow(footer, 3);
+        Grid.SetRow(footer, 4);
         root.Children.Add(footer);
 
         Content = root;
@@ -343,6 +385,22 @@ public sealed partial class SpreadsheetPage : UserControl
         }
         _shownKey = key;
         _all = rows;
+        try
+        {
+            _exported = _monthMode ? _store.Database.LoadExtrasExport(MonthKey(_month)) : [];
+        }
+        catch (Exception ex)
+        {
+            Log.Error("extras export load failed", ex);
+            _exported = [];
+        }
+        if (_selecting && !_monthMode) _selecting = false;
+        else if (_selecting && _selectionMonth != _month)
+        {
+            _selectionMonth = _month;
+            _selected = NoteSheet.PreSelect(_all, App.Current?.Settings.ExtraLimitMinutes ?? 0);
+        }
+        else if (_selecting) _selected.IntersectWith(_all.Where(l => l.Extra != ExtraType.Normal).Select(l => l.Id));
         RefreshProjects();
         ApplyFilter();
         RefreshHours();
@@ -360,9 +418,10 @@ public sealed partial class SpreadsheetPage : UserControl
     private NoteFilter FilterFromControls()
     {
         var text = _search.Text?.Trim();
-        ExtraType? type = _typeFilter.SelectedIndex > 0 ? (ExtraType)(_typeFilter.SelectedIndex - 1) : null;
+        var i = _typeFilter.SelectedIndex;
+        ExtraType? type = i > 1 ? (ExtraType)(i - 2) : null;
         var project = _projectFilter.SelectedIndex > 0 ? _projectFilter.SelectedItem as string : null;
-        return new NoteFilter(string.IsNullOrEmpty(text) ? null : text, type, project);
+        return new NoteFilter(string.IsNullOrEmpty(text) ? null : text, type, project, OnlyExtras: i == 1);
     }
 
     /// <summary>Search text / type / project changed: refilter the rows already loaded (no database read).</summary>
@@ -419,6 +478,7 @@ public sealed partial class SpreadsheetPage : UserControl
         _clearFilters.Visibility = _filter.IsEmpty ? Visibility.Collapsed : Visibility.Visible;
         _rows.ItemsSource = _items;
         UpdateTotals();
+        PaintSelection();
         ScheduleCollect();
     }
 
@@ -562,7 +622,14 @@ public sealed partial class SpreadsheetPage : UserControl
     private UIElement Row(NoteLine line, int index)
     {
         var g = RowGrid();
-        if (line.Checked)
+        if (_selecting && line.Extra != ExtraType.Normal)
+        {
+            var box = TapTarget(0, g, new CornerRadius(4));
+            box.Tag = line;
+            PaintSelect(box, line);
+            box.Tapped += OnSelectTapped;
+        }
+        else if (line.Checked)
         {
             var check = Theme.Icon("\uE73E", 11, Theme.Success);
             check.VerticalAlignment = VerticalAlignment.Center;
@@ -657,11 +724,104 @@ public sealed partial class SpreadsheetPage : UserControl
 
         // handlers use the sender (and the Tag) instead of capturing an element: C# shares one closure per scope, so a
         // lambda capturing any element here would make every handler of the row point back at it
-        var resting = index % 2 == 1 ? Theme.Get<Brush>("SubtleFillPressedBrush") : Theme.Transparent;
+        var resting = Missed(line) ? Theme.WarningSoft
+            : index % 2 == 1 ? Theme.Get<Brush>("SubtleFillPressedBrush") : Theme.Transparent;
         var host = new Border { Child = g, Padding = new Thickness(8, 2, 8, 2), CornerRadius = new CornerRadius(6), Background = resting };
         host.PointerEntered += (s, _) => ((Border)s).Background = Theme.SubtleHover;
         host.PointerExited += (s, _) => ((Border)s).Background = resting;
         return host;
+    }
+
+    /// <summary>An extra of the month shown left out of the month's last extras export (yellow row).</summary>
+    private bool Missed(NoteLine line) =>
+        _monthMode && _exported.Count > 0 && line.Extra != ExtraType.Normal && !_exported.Contains(line.Id);
+
+    private static string MonthKey(DateTime month) => month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+
+    private Button SelectionButton(string label, string? glyph, bool needsSelection, Func<Task> click)
+    {
+        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        if (glyph is not null) content.Children.Add(Theme.Icon(glyph, 12));
+        content.Children.Add(new TextBlock { Text = label });
+        var b = new Button { Content = content, Style = Theme.Style(glyph is null ? "SubtleButtonStyle" : "SecondaryButtonStyle") };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, label);
+        b.Click += async (_, _) => await click();
+        if (needsSelection) _needSelection.Add(b);
+        return b;
+    }
+
+    /// <summary>Exportar › Apenas extras do mês: month view, only extras, boxes ticked up to the monthly limit.</summary>
+    private void EnterSelection()
+    {
+        FinishEdit();
+        _selecting = true;
+        _selectionMonth = DateTime.MinValue; // the next reload pre-selects
+        if (!_monthMode)
+        {
+            _month = new DateTime(_day.Year, _day.Month, 1);
+            _mode[1].IsChecked = true; // reloads in "Mês"
+        }
+        _typeFilter.SelectedIndex = 1;
+        Reload();
+    }
+
+    /// <summary>Bar shown in selection mode: "Selecionadas 38:00 de 40:00 · 12 notas"; actions need a selection.</summary>
+    private void PaintSelection()
+    {
+        _selectionBar.Visibility = _selecting ? Visibility.Visible : Visibility.Collapsed;
+        if (!_selecting) return;
+        var picked = _all.Where(l => _selected.Contains(l.Id)).ToList();
+        var minutes = picked.Sum(l => l.DurationMinutes ?? 0);
+        var limit = App.Current?.Settings.ExtraLimitMinutes ?? 0;
+        _selectionText.Text = $"Selecionadas {NoteDurations.Format(minutes)}" + (limit > 0 ? $" de {NoteDurations.Format(limit)}" : "") +
+                              $" · {picked.Count} {(picked.Count == 1 ? "nota" : "notas")}";
+        _selectionText.Foreground = limit > 0 && minutes > limit ? Theme.Warning : Theme.TextPrimary;
+        foreach (var b in _needSelection) b.IsEnabled = picked.Count > 0;
+    }
+
+    private void PaintSelect(Border box, NoteLine line)
+    {
+        var on = _selected.Contains(line.Id);
+        box.Child = Theme.Icon(on ? "\uE73A" : "\uE739", 14, on ? Theme.Get<Brush>("AccentTextBrush") : Theme.TextSecondary);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, on ? "Desmarcar da exportação" : "Marcar para exportar");
+    }
+
+    private void OnSelectTapped(object sender, TappedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (sender is not Border { Tag: NoteLine line } box) return;
+        if (!_selected.Remove(line.Id)) _selected.Add(line.Id);
+        PaintSelect(box, line);
+        PaintSelection();
+    }
+
+    /// <summary>Selected notes → day 01 of the next month, the real date in front of the text (the type follows it).</summary>
+    private async Task SendSelectedAsync()
+    {
+        FinishEdit();
+        var lines = _all.Where(l => _selected.Contains(l.Id)).ToList();
+        if (lines.Count == 0 || App.Current is not { } app) return;
+        var first = _month.AddMonths(1);
+        var noun = lines.Count == 1 ? "nota" : "notas";
+        var minutes = NoteDurations.Format(lines.Sum(l => l.DurationMinutes ?? 0));
+        if (!await app.ConfirmAsync(null, "Enviar para o próximo mês",
+                $"Enviar {lines.Count} {noun} ({minutes}) para {first:dd/MM/yyyy}? A data real entra no começo do texto e o tipo de extra é mantido.",
+                "Enviar")) return;
+        try
+        {
+            _store.MoveToNextMonth(lines, this);
+            _status.Tag = "ok";
+            _status.Text = $"{lines.Count} {noun} {(lines.Count == 1 ? "enviada" : "enviadas")} para {first:dd/MM/yyyy}";
+            _status.Foreground = Theme.Success;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("move to next month failed", ex);
+            _status.Tag = "error";
+            _status.Text = "Falha ao enviar: " + ex.Message;
+            _status.Foreground = Theme.Warning;
+        }
+        Reload();
     }
 
     private static void PaintType(Border type, NoteLine line)
@@ -967,7 +1127,9 @@ public sealed partial class SpreadsheetPage : UserControl
     {
         var month = _monthMode ? _month : new DateTime(DateTime.Today.Year, DateTime.Today.Month, 1);
         var (from, to) = NoteSheet.Month(month.Year, month.Month);
-        var rows = NoteSheet.Rows(_store.Range(from, to), onlyExtras);
+        // extras: only the rows ticked in the selection mode (always on a month)
+        var rows = onlyExtras ? NoteSheet.Rows(_all, true).Where(l => _selected.Contains(l.Id)).ToList() : NoteSheet.Rows(_store.Range(from, to));
+        if (onlyExtras && rows.Count == 0) return;
         var ext = xlsx ? "xlsx" : "pdf";
         try
         {
@@ -988,6 +1150,12 @@ public sealed partial class SpreadsheetPage : UserControl
                 return ms.ToArray();
             });
             await Windows.Storage.FileIO.WriteBytesAsync(file, bytes);
+            if (onlyExtras)
+            {
+                _store.Database.SaveExtrasExport(MonthKey(month), rows.Select(r => r.Id));
+                _exported = rows.Select(r => r.Id).ToHashSet();
+                ApplyFilter(); // repaint the yellow rows
+            }
             _status.Tag = "ok";
             _status.Text = $"Exportado: {file.Name} ({rows.Count} {(rows.Count == 1 ? "linha" : "linhas")})";
             _status.Foreground = Theme.Success;

@@ -141,8 +141,36 @@ public sealed partial class Database
 
     public void DeleteNoteEntry(long id) => Locked(c =>
     {
-        using var cmd = Cmd(c, "DELETE FROM note_entries WHERE id=$id", null, ("$id", id));
+        // the export record goes too: SQLite may give a deleted id to the next new note
+        using var cmd = Cmd(c, "DELETE FROM note_entries WHERE id=$id; DELETE FROM extra_exports WHERE entry_id=$id", null, ("$id", id));
         cmd.ExecuteNonQuery();
+    });
+
+    /// <summary>v6: notes that went into the last "apenas extras" export of each month ("yyyy-MM").</summary>
+    private static readonly string[] V6 =
+    [
+        "CREATE TABLE IF NOT EXISTS extra_exports(month TEXT NOT NULL, entry_id INTEGER NOT NULL, PRIMARY KEY(month, entry_id))",
+    ];
+
+    /// <summary>Replaces the record of the month's last extras export.</summary>
+    public void SaveExtrasExport(string month, IEnumerable<long> ids) => Batch(() => Locked(c =>
+    {
+        using (var del = Cmd(c, "DELETE FROM extra_exports WHERE month=$m", null, ("$m", month))) del.ExecuteNonQuery();
+        foreach (var id in ids)
+        {
+            using var ins = Cmd(c, "INSERT OR IGNORE INTO extra_exports(month,entry_id) VALUES($m,$e)", null, ("$m", month), ("$e", id));
+            ins.ExecuteNonQuery();
+        }
+    }));
+
+    /// <summary>Ids of the month's last extras export (empty = never exported).</summary>
+    public HashSet<long> LoadExtrasExport(string month) => Locked(c =>
+    {
+        var ids = new HashSet<long>();
+        using var cmd = Cmd(c, "SELECT entry_id FROM extra_exports WHERE month=$m", null, ("$m", month));
+        using var r = cmd.ExecuteReader();
+        while (r.Read()) ids.Add(r.GetInt64(0));
+        return ids;
     });
 
     public void SetNoteEntryLive(long id, bool live) => Locked(c =>

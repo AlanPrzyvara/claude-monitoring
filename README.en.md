@@ -143,8 +143,14 @@ in the Start Menu and on the Desktop, and it already bundles .NET and the Window
   duration today's Claude Code time that has not been noted yet.
   Edit directly in the table (duration accepts `2:30`, `02:30`, `150` minutes or
   `1h30`), the type cycles with a click (Normal → Extra → Extra noturno; on weekends it becomes FDS by the date), add and delete rows, and period totals
-  (total and one per extra type). **Export**: the whole month or only the extras, as **PDF** (A4 report) or
-  **XLSX** (dates and durations as Excel values, frozen header and a totals row with formulas).
+  (total and one per extra type). The type filter has **Extras (todos os tipos)** (every extra type). **Export**: the
+  whole month or only the extras, as **PDF** (A4 report) or **XLSX** (dates and durations as Excel values, frozen
+  header and a totals row with formulas).
+- **Monthly overtime limit** (Settings › Geral, default `40:00`, all extra types together): *Exportar › Apenas extras
+  do mês* shows a box on each extra, ticked up to the limit, and exports only the ticked ones. The month's extras left
+  out of the last export are shown in **yellow**. **Enviar selecionadas para o próximo mês** (send to next month)
+  moves the notes to day 01 of the next month with the real date at the start of the text (`27/12/2026 [ONBOARDING] …`);
+  that date decides whether the extra is a weekend one, so the type does not change.
 - **Google Sheets sync** (optional): notes from the Spreadsheet go to and come back from a Google spreadsheet with one
   tab per month — see [Google Sheets sync](#google-sheets-sync). Without internet, changes are kept in the app
   ("Sem conexão · 3 alterações aguardando envio" — offline, 3 changes waiting to be sent) and are sent automatically

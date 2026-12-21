@@ -222,6 +222,19 @@ public class SheetsSyncEngineTests
     }
 
     [Fact]
+    public async Task ANoteSentToTheNextMonthMatchesByItsRealDate()
+    {
+        // moved to Friday 01/01 but done on Sunday 27/12: weekend extra, and the red row still links to it
+        Note("2027-01-01", "27/12/2026 Plantão", ExtraType.Extra, 60);
+        _sheet.Add("Dez26", "2027-01-01", "27/12/2026 Plantão", SheetRowTypes.Extra, 60, "Projeto X");
+        await Sync();
+        await Sync();
+        Assert.Equal(SheetRowTypes.ExtraFds, _sheet.Rows.Single().Type);
+        Assert.Single(App());
+        Assert.Equal(0, (await Sync()).Changes);
+    }
+
+    [Fact]
     public async Task ASyncRaisesChangedOnceFromTheEngine()
     {
         Note("2026-12-01", "Revisão");

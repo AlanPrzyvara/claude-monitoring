@@ -134,8 +134,14 @@ Menu Iniciar e na Área de Trabalho, e já inclui o .NET e o Windows App SDK.
   sem anotação". A nota rápida sugere como duração o tempo do Claude Code de hoje ainda sem anotação.
   Edição direto na tabela (duração aceita `2:30`, `02:30`, `150` minutos ou
   `1h30`), o tipo alterna com um clique (Normal → Extra → Extra noturno; em sábado e domingo vira FDS conforme a data), adicionar e excluir linhas e totais do
-  período (total e um por tipo de extra). **Exportar**: mês inteiro ou só os extras, em **PDF** (relatório A4) ou
-  **XLSX** (datas e durações como valores do Excel, cabeçalho fixo e linha de totais com fórmulas).
+  período (total e um por tipo de extra). O filtro de tipo tem **Extras (todos os tipos)**. **Exportar**: mês inteiro
+  ou só os extras, em **PDF** (relatório A4) ou **XLSX** (datas e durações como valores do Excel, cabeçalho fixo e
+  linha de totais com fórmulas).
+- **Limite mensal de horas extras** (Configurações › Geral, padrão `40:00`, soma de todos os tipos): *Exportar ›
+  Apenas extras do mês* mostra uma caixa em cada extra, já marcadas até o limite, e exporta só as marcadas. As extras
+  do mês que ficaram fora da última exportação aparecem em **amarelo**. **Enviar selecionadas para o próximo mês**
+  leva as notas para o dia 01 do mês seguinte com a data real no começo do texto (`27/12/2026 [ONBOARDING] …`); é essa
+  data que decide se o extra é de fim de semana, então o tipo não muda.
 - **Sincronização com Google Sheets** (opcional): as notas da Planilha vão e voltam de uma planilha do Google com uma
   aba por mês — veja [Sincronização com Google Sheets](#sincronização-com-google-sheets). Sem internet, as
   alterações ficam guardadas no app ("Sem conexão · 3 alterações aguardando envio") e são enviadas sozinhas quando a

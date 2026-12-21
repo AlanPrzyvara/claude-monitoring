@@ -42,10 +42,13 @@ public sealed class NoteLine
     public int? DurationMinutes { get; set; }
     private ExtraType _extra;
 
-    /// <summary>Extra / Extra noturno become their FDS variant on Saturday and Sunday (and back on weekdays), by <see cref="Date"/>.</summary>
+    /// <summary>
+    /// Extra / Extra noturno become their FDS variant on Saturday and Sunday (and back on weekdays), by the day the
+    /// task was done: the "dd/mm/aaaa" at the start of the text (a note sent to the next month), else <see cref="Date"/>.
+    /// </summary>
     public ExtraType Extra
     {
-        get => NoteSheet.ForDate(_extra, Date);
+        get => NoteSheet.ForDate(_extra, NotesLogic.RealDay(Text) ?? Date);
         set => _extra = value;
     }
 
@@ -104,6 +107,30 @@ public static class NotesLogic
             NoteLineKind.Group => t.TrimEnd(':').TrimEnd(),
             _ => t,
         };
+    }
+
+    /// <summary>"yyyy-MM-dd" of a "dd/mm/aaaa" at the start of the note text (space after it optional), or null.</summary>
+    public static string? RealDay(string text)
+    {
+        var t = DisplayText(text);
+        if (t.Length < 10 || (t.Length > 10 && char.IsDigit(t[10]))) return null;
+        return DateTime.TryParseExact(t[..10], "dd/MM/yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? DayKey(d) : null;
+    }
+
+    /// <summary>The text with "dd/mm/aaaa " of <paramref name="day"/> in front (after the "- " of a free note); unchanged if it already has one.</summary>
+    public static string WithRealDate(string text, string day)
+    {
+        if (RealDay(text) is not null) return text;
+        var date = ParseDay(day).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
+        return Classify(text) == NoteLineKind.Note ? $"- {date} {DisplayText(text)}" : $"{date} {text.Trim()}";
+    }
+
+    /// <summary>Sends a note to day 01 of the month after its date, keeping the day it was done at the start of the text.</summary>
+    public static void CarryOver(NoteLine line)
+    {
+        var d = ParseDay(line.Date);
+        line.Text = WithRealDate(line.Text, line.Date);
+        line.Date = DayKey(new DateTime(d.Year, d.Month, 1).AddMonths(1));
     }
 
     /// <summary>
@@ -285,6 +312,16 @@ public sealed class NotesStore(Database db)
         Raise(source);
         return copy;
     }
+
+    /// <summary>Spreadsheet "enviar para o próximo mês": <see cref="NotesLogic.CarryOver"/> on each line, one change event.</summary>
+    public void MoveToNextMonth(IEnumerable<NoteLine> lines, object? source = null) => Batch(() =>
+    {
+        foreach (var l in lines)
+        {
+            NotesLogic.CarryOver(l);
+            Save(l, source);
+        }
+    }, source);
 
     /// <summary>Appends a note to today's checklist (quick note).</summary>
     public NoteLine AddQuick(string text, int? durationMinutes, ExtraType extra, DateTime todayLocal, object? source = null)

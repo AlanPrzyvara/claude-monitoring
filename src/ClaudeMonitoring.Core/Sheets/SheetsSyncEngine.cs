@@ -68,9 +68,10 @@ public sealed class SheetsSyncEngine(NotesStore store, ISheetsRemote remote, Fun
     public static string HashRemote(SheetRow r, string defaultProject) =>
         Hash(r.Date, string.IsNullOrWhiteSpace(r.Project) ? defaultProject : r.Project, r.Text, r.Type, r.DurationMinutes);
 
-    // the type as it applies on that date, so a red "extra" row on a Saturday still matches the app's weekend extra
+    // the type as it applies on the day the task was done, so a red "extra" row on a Saturday (or sent to the next
+    // month with a Saturday "dd/mm/aaaa" in front) still matches the app's weekend extra
     private static string MatchKey(string date, string text, string type) =>
-        $"{date}|{NormText(text).ToLowerInvariant()}|{TypeOf(NoteSheet.ForDate(ExtraOf(type), date))}";
+        $"{date}|{NormText(text).ToLowerInvariant()}|{TypeOf(NoteSheet.ForDate(ExtraOf(type), NotesLogic.RealDay(text) ?? date))}";
 
     private bool InScope(NoteLine e, string startKey, bool linked) =>
         !string.IsNullOrWhiteSpace(e.Text) && string.CompareOrdinal(e.Date, startKey) >= 0 && (linked || e.Kind != NoteLineKind.Group);
